@@ -34,6 +34,14 @@ FALLBACK_COORDS = {
     "oxford, uk": (51.7520, -1.2577),
     "brighton, uk": (50.8225, -0.1372),
     "reading, uk": (51.4543, -0.9781),
+    "delhi, india": (28.6139, 77.2090),
+    "new delhi, india": (28.6139, 77.2090),
+    "guntur, india": (16.3067, 80.4365),
+    "hyderabad, india": (17.3850, 78.4867),
+    "mumbai, india": (19.0760, 72.8777),
+    "bengaluru, india": (12.9716, 77.5946),
+    "chennai, india": (13.0827, 80.2707),
+    "kolkata, india": (22.5726, 88.3639),
 }
 
 PRODUCT_PROFILES = {
@@ -154,7 +162,11 @@ async def serve_frontend():
 
 
 def normalize_location(value: str) -> str:
-    return " ".join(value.strip().lower().split())
+    normalized = value.strip().lower().replace("_", " ")
+    normalized = normalized.replace(",", ", ")
+    normalized = " ".join(normalized.split())
+    normalized = normalized.replace(" ,", ",")
+    return normalized
 
 
 def normalize_product(product: str) -> str:
@@ -162,13 +174,25 @@ def normalize_product(product: str) -> str:
 
 
 def geocode_with_retry(address: str, retries: int = 2):
+    normalized = normalize_location(address)
+    candidates = [normalized]
+    if "," in normalized:
+        candidates.append(normalized.replace(",", ", "))
+    if "india" not in normalized and "uk" not in normalized:
+        candidates.append(f"{normalized}, india")
+
     for attempt in range(retries + 1):
-        try:
-            return geolocator.geocode(address, timeout=10)
-        except (GeocoderTimedOut, GeocoderServiceError, GeocoderUnavailable):
-            if attempt == retries:
-                return None
-            time.sleep(1)
+        for candidate in candidates:
+            try:
+                location = geolocator.geocode(candidate, timeout=10)
+                if location:
+                    return location
+            except (GeocoderTimedOut, GeocoderServiceError, GeocoderUnavailable):
+                pass
+
+        if attempt == retries:
+            return None
+        time.sleep(1)
     return None
 
 
