@@ -369,8 +369,10 @@ def build_priority_capacity_routes(
     quantum_shots: int,
 ):
     def classical_score(node_idx: int, current_idx: int):
-        distance_component = 1 / max(matrix[current_idx][node_idx], 0.2)
-        return (priorities.get(node_idx, 0.0) * 0.82) + (distance_component * 18)
+        distance_km = matrix[current_idx][node_idx]
+        distance_component = 1 / max(distance_km, 0.2)
+        risk_penalty = priorities.get(node_idx, 0.0)
+        return (distance_component * 120) - (risk_penalty * 0.18)
 
     quantum_stats = {"circuits": 0, "shots": 0, "max_qubits": 0}
 
@@ -383,16 +385,22 @@ def build_priority_capacity_routes(
 
         try:
             max_qubits = 6
-            ranked = sorted(feasible_nodes, key=lambda idx: (-priorities.get(idx, 0.0), matrix[current_idx][idx]))
+            ranked = sorted(feasible_nodes, key=lambda idx: (matrix[current_idx][idx], priorities.get(idx, 0.0)))
             quantum_nodes = ranked[:max_qubits]
             qc = QuantumCircuit(len(quantum_nodes), len(quantum_nodes))
 
             local_priorities = [max(priorities.get(node_idx, 0.0), 0.1) for node_idx in quantum_nodes]
             max_priority = max(local_priorities) if local_priorities else 1.0
+            local_distances = [max(matrix[current_idx][node_idx], 0.1) for node_idx in quantum_nodes]
+            max_distance = max(local_distances) if local_distances else 1.0
 
             for qubit, node_idx in enumerate(quantum_nodes):
                 normalized_priority = max(priorities.get(node_idx, 0.0), 0.1) / max(max_priority, 0.1)
-                theta = 0.25 + (normalized_priority * 2.35)
+                normalized_distance = max(matrix[current_idx][node_idx], 0.1) / max(max_distance, 0.1)
+                distance_preference = 1 - normalized_distance
+                low_risk_preference = 1 - normalized_priority
+                route_first_preference = (distance_preference * 0.75) + (low_risk_preference * 0.25)
+                theta = 0.2 + (route_first_preference * 2.4)
                 qc.ry(theta, qubit)
 
             layers = max(1, quantum_depth)
@@ -403,7 +411,9 @@ def build_priority_capacity_routes(
                     qc.cx(len(quantum_nodes) - 1, 0)
                 for qubit, node_idx in enumerate(quantum_nodes):
                     normalized_priority = max(priorities.get(node_idx, 0.0), 0.1) / max(max_priority, 0.1)
-                    qc.rz(0.1 + (0.5 * normalized_priority), qubit)
+                    normalized_distance = max(matrix[current_idx][node_idx], 0.1) / max(max_distance, 0.1)
+                    route_phase = ((1 - normalized_distance) * 0.7) + ((1 - normalized_priority) * 0.3)
+                    qc.rz(0.08 + (0.5 * route_phase), qubit)
 
             qc.measure(range(len(quantum_nodes)), range(len(quantum_nodes)))
             backend = AerSimulator()
@@ -425,7 +435,7 @@ def build_priority_capacity_routes(
             for node_idx in feasible_nodes:
                 base = classical_score(node_idx, current_idx)
                 q_prob = quantum_probabilities.get(node_idx, 0.0)
-                combined_scores[node_idx] = (base * 0.68) + (q_prob * 42)
+                combined_scores[node_idx] = (base * 0.82) + (q_prob * 18)
 
             return combined_scores, "qiskit-aer"
         except Exception:
@@ -447,7 +457,7 @@ def build_priority_capacity_routes(
             scored, backend_name = quantum_score_candidates(feasible, current)
             if backend_name != "classical-heuristic":
                 route_backend = backend_name
-            nxt = max(feasible, key=lambda idx: (scored.get(idx, 0.0), priorities.get(idx, 0.0), -matrix[current][idx]))
+            nxt = max(feasible, key=lambda idx: (scored.get(idx, 0.0), -matrix[current][idx], -priorities.get(idx, 0.0)))
             trip.append(nxt)
             remaining_capacity -= demands[nxt]
             current = nxt
@@ -748,11 +758,11 @@ async def process_route(payload: RouteRequest, role: str = Depends(get_current_r
             delay_pressure = max(baseline_minutes - time_limit, 0) / max(time_limit, 1)
 
             score = (
-                profile["base_priority"]
-                + (temp_over * 16)
-                + (delay_pressure * 32)
+                (temp_over * 22)
+                + (delay_pressure * 45)
                 + ((units / max(effective_capacity, 1)) * 10)
-                + (matrix[0][local_id] * 0.03)
+                + (profile["sensitivity"] * 8)
+                + (matrix[0][local_id] * 0.08)
             )
             demands[local_id] = units
             priorities[local_id] = round(score, 2)
