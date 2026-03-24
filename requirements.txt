@@ -1,0 +1,5 @@
+fastapi
+uvicorn
+geopy
+qiskit
+qiskit-aer
