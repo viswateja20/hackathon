@@ -14,6 +14,7 @@ import io
 import json
 import random
 import time
+import math
 
 try:
     from qiskit import QuantumCircuit
@@ -97,7 +98,7 @@ SCENARIOS = {
     "road_closure": {"traffic_multiplier": 1.18, "ambient_shift": 0.0, "extra_blocks": ["A", "M"]},
 }
 
-COLD_STORAGES = [
+DEFAULT_COLD_STORAGES = [
     {"name": "Central Cold Hub", "lat": 51.5079, "lon": -0.0877},
     {"name": "North Chill Station", "lat": 52.22, "lon": 0.13},
     {"name": "South Freeze Depot", "lat": 50.84, "lon": -0.14},
@@ -279,8 +280,78 @@ def classify_temperature_zone(current_temp: float, safe_temp: float):
     return {"status": "critical", "label": "Critical heat zone", "color": "#ff6b6b", "radius_m": 20000, "delta": round(delta, 2)}
 
 
-def nearest_cold_storage(lat: float, lon: float):
-    closest = min(COLD_STORAGES, key=lambda storage: geodesic((lat, lon), (storage["lat"], storage["lon"])).km)
+def discover_regional_cold_storages(location_names: list[str], depots: list[dict], max_count: int = 6):
+    discovered = []
+    seen = set()
+
+    query_templates = [
+        "cold storage near {location}",
+        "refrigerated warehouse near {location}",
+        "temperature-controlled warehouse near {location}",
+    ]
+
+    for location_name in location_names[:4]:
+        normalized_location = " ".join((location_name or "").split()).strip()
+        if not normalized_location:
+            continue
+
+        for template in query_templates:
+            query = template.format(location=normalized_location)
+            try:
+                matches = geolocator.geocode(query, exactly_one=False, limit=2, timeout=10)
+            except (GeocoderTimedOut, GeocoderServiceError, GeocoderUnavailable):
+                matches = None
+
+            if not matches:
+                continue
+
+            for match in matches:
+                lat = float(match.latitude)
+                lon = float(match.longitude)
+                key = (round(lat, 4), round(lon, 4))
+                if key in seen:
+                    continue
+                seen.add(key)
+                discovered.append({
+                    "name": (match.address or "Regional Cold Station").split(",")[0][:64],
+                    "lat": lat,
+                    "lon": lon,
+                })
+                if len(discovered) >= max_count:
+                    return discovered
+
+    if discovered:
+        return discovered
+
+    generated = []
+    for depot in depots:
+        depot_lat = float(depot["lat"])
+        depot_lon = float(depot["lon"])
+        offset_deg = 0.18
+        candidates = [
+            (depot_lat + offset_deg, depot_lon),
+            (depot_lat, depot_lon + offset_deg),
+            (depot_lat - offset_deg, depot_lon - offset_deg),
+        ]
+        for idx, (lat, lon) in enumerate(candidates, start=1):
+            key = (round(lat, 4), round(lon, 4))
+            if key in seen:
+                continue
+            seen.add(key)
+            generated.append({
+                "name": f"{depot['name']} Cold Station {idx}",
+                "lat": lat,
+                "lon": lon,
+            })
+            if len(generated) >= max_count:
+                return generated
+
+    return generated or DEFAULT_COLD_STORAGES
+
+
+def nearest_cold_storage(lat: float, lon: float, cold_storages: list[dict] | None = None):
+    storage_pool = cold_storages or DEFAULT_COLD_STORAGES
+    closest = min(storage_pool, key=lambda storage: geodesic((lat, lon), (storage["lat"], storage["lon"])).km)
     return {
         "name": closest["name"],
         "lat": closest["lat"],
@@ -658,6 +729,119 @@ def compute_stop_arrival_minutes(trip: list[int], matrix: list[list[float]], tot
     return arrivals
 
 
+def build_leg_spoilage_projection(
+    trip_local: list[int],
+    matrix: list[list[float]],
+    local_nodes: list[dict],
+    demands: dict[int, int],
+    product_local: dict[int, str],
+    safe_temp_local: dict[int, float],
+    curr_temp_local: dict[int, float],
+    vehicle_profile: dict,
+    base_duration_seconds: int,
+    eta_seconds: int,
+    scenario_ambient_shift: float,
+):
+    if len(trip_local) < 2:
+        return []
+
+    leg_distances = [matrix[trip_local[i]][trip_local[i + 1]] for i in range(len(trip_local) - 1)]
+    total_distance = max(sum(leg_distances), 0.001)
+    cooling_eff = max(0.0, min(vehicle_profile.get("cooling_efficiency", 0.0), 1.0))
+
+    leg_results = []
+    for leg_idx in range(len(trip_local) - 1):
+        start_local = trip_local[leg_idx]
+        end_local = trip_local[leg_idx + 1]
+        leg_distance = max(leg_distances[leg_idx], 0.0)
+        leg_weight = leg_distance / total_distance
+        leg_base_seconds = max(int(base_duration_seconds * leg_weight), 1)
+        leg_eta_seconds = max(int(eta_seconds * leg_weight), 1)
+        jam_delay_minutes = max((leg_eta_seconds - leg_base_seconds) / 60.0, 0.0)
+        leg_hours = leg_eta_seconds / 3600.0
+        jam_hours = jam_delay_minutes / 60.0
+
+        remaining_stops = [stop for stop in trip_local[leg_idx + 1:] if stop != 0]
+        if not remaining_stops:
+            remaining_stops = [end_local] if end_local != 0 else []
+
+        if not remaining_stops:
+            leg_results.append({
+                "from": local_nodes[start_local]["name"],
+                "to": local_nodes[end_local]["name"],
+                "distance_km": round(leg_distance, 2),
+                "base_minutes": round(leg_base_seconds / 60.0, 2),
+                "eta_minutes": round(leg_eta_seconds / 60.0, 2),
+                "jam_delay_minutes": round(jam_delay_minutes, 2),
+                "spoilage_probability": 0.0,
+                "thermal_breach_warning": False,
+                "warning_message": "",
+            })
+            continue
+
+        def cargo_priority(stop_idx: int):
+            profile = get_product_profile(product_local.get(stop_idx, ""))
+            safe_temp = safe_temp_local.get(stop_idx, 5.0)
+            return (
+                profile.get("sensitivity", 1.0),
+                -safe_temp,
+                demands.get(stop_idx, 0),
+            )
+
+        cargo_stop = max(remaining_stops, key=cargo_priority)
+        cargo_product = product_local.get(cargo_stop, "cargo")
+        cargo_profile = get_product_profile(cargo_product)
+        cargo_safe_temp = float(safe_temp_local.get(cargo_stop, cargo_profile["default_safe_temp"]))
+        cargo_current_temp = float(curr_temp_local.get(cargo_stop, cargo_safe_temp))
+
+        destination_weather, _ = fetch_weather(local_nodes[end_local]["lat"], local_nodes[end_local]["lon"])
+        ambient_temp = float(destination_weather.get("ambient_temp", 20.0)) + scenario_ambient_shift
+        ambient_gap = max(ambient_temp - cargo_current_temp, 0.0)
+
+        passive_heat_gain = ambient_gap * min(1.0, leg_hours * (0.55 - (cooling_eff * 0.25)))
+        jam_heat_gain = jam_hours * (2.1 - (cooling_eff * 1.35))
+        projected_temp = cargo_current_temp + max(passive_heat_gain, 0.0) + max(jam_heat_gain, 0.0)
+
+        breach_margin = projected_temp - cargo_safe_temp
+        logistic_input = (
+            (breach_margin * 0.95)
+            + (jam_hours * 2.1)
+            + (max(ambient_temp - cargo_safe_temp, 0.0) * 0.07)
+            + (cargo_profile.get("sensitivity", 1.0) * 0.35)
+        )
+        spoilage_probability = round(100 / (1 + math.exp(-logistic_input)), 2)
+        breach_warning = spoilage_probability >= 65 or breach_margin >= 1.0
+
+        warning_message = ""
+        if breach_warning:
+            warning_message = (
+                f"Thermal Breach Warning: {cargo_product} on leg "
+                f"{local_nodes[start_local]['name']} → {local_nodes[end_local]['name']} "
+                f"may exceed safe temp by {round(max(breach_margin, 0), 2)}°C "
+                f"(risk {spoilage_probability}%)."
+            )
+
+        leg_results.append({
+            "from": local_nodes[start_local]["name"],
+            "to": local_nodes[end_local]["name"],
+            "distance_km": round(leg_distance, 2),
+            "base_minutes": round(leg_base_seconds / 60.0, 2),
+            "eta_minutes": round(leg_eta_seconds / 60.0, 2),
+            "jam_delay_minutes": round(jam_delay_minutes, 2),
+            "cargo_product": cargo_product,
+            "cargo_units": int(demands.get(cargo_stop, 0)),
+            "cargo_current_temp": round(cargo_current_temp, 2),
+            "cargo_safe_temp": round(cargo_safe_temp, 2),
+            "ambient_temp": round(ambient_temp, 2),
+            "projected_temp": round(projected_temp, 2),
+            "spoilage_probability": spoilage_probability,
+            "thermal_breach_warning": breach_warning,
+            "warning_message": warning_message,
+        })
+
+    return leg_results
+
+
 def get_current_role(authorization: str | None = Header(default=None)):
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Missing token")
@@ -715,7 +899,7 @@ def detect_trip_anomalies(trip: dict, trip_monitor: list[dict], road: dict):
     return anomalies[:8]
 
 
-def build_failure_recovery_plan(trip: dict, trip_monitor: list[dict], vehicle_key: str):
+def build_failure_recovery_plan(trip: dict, trip_monitor: list[dict], vehicle_key: str, cold_storages: list[dict]):
     high_risk_stops = [stop for stop in trip_monitor if stop["status"] == "critical" or stop["temperature_zone_status"] == "critical"]
     if not high_risk_stops:
         return None
@@ -734,8 +918,8 @@ def build_failure_recovery_plan(trip: dict, trip_monitor: list[dict], vehicle_ke
             "secondary_units": secondary_units,
         })
 
-    primary_storage = nearest_cold_storage(high_risk_stops[0]["lat"], high_risk_stops[0]["lon"])
-    secondary_storage = nearest_cold_storage(high_risk_stops[-1]["lat"], high_risk_stops[-1]["lon"])
+    primary_storage = nearest_cold_storage(high_risk_stops[0]["lat"], high_risk_stops[0]["lon"], cold_storages)
+    secondary_storage = nearest_cold_storage(high_risk_stops[-1]["lat"], high_risk_stops[-1]["lon"], cold_storages)
 
     return {
         "trigger": "Refrigeration failure risk",
@@ -850,6 +1034,11 @@ async def process_route(payload: RouteRequest, role: str = Depends(get_current_r
             unresolved_deliveries.append(delivery_name)
     if unresolved_deliveries:
         raise HTTPException(status_code=400, detail=f"Could not locate deliveries: {', '.join(unresolved_deliveries)}")
+
+    cold_storage_locations = discover_regional_cold_storages(
+        [depot["name"] for depot in depots] + [delivery["name"] for delivery in deliveries],
+        depots,
+    )
 
     disruptions = scenario["extra_blocks"]
     delivery_to_depot = assign_deliveries_to_depots(depots, deliveries)
@@ -989,6 +1178,28 @@ async def process_route(payload: RouteRequest, role: str = Depends(get_current_r
             if payload.enable_realtime_reroute and (road["blocked_detected"] or traffic_level == "Heavy"):
                 eta_seconds = max(int(eta_seconds * 0.93), 1)
 
+            leg_spoilage = build_leg_spoilage_projection(
+                trip_local,
+                matrix,
+                local_nodes,
+                demands,
+                product_local,
+                safe_temp_local,
+                curr_temp_local,
+                vehicle_profile,
+                base_duration,
+                eta_seconds,
+                scenario["ambient_shift"],
+            )
+            for leg in leg_spoilage:
+                if leg.get("thermal_breach_warning") and leg.get("warning_message"):
+                    alerts.append({
+                        "type": "thermal_breach_warning",
+                        "delivery": leg.get("to", "Unknown"),
+                        "message": leg["warning_message"],
+                        "recommended_action": "Pre-cool cargo, reroute now, or divert to nearest cold station",
+                    })
+
             arrivals = compute_stop_arrival_minutes(trip_local, matrix, eta_seconds)
             trip_monitor = []
             trip_emergency = []
@@ -1098,7 +1309,7 @@ async def process_route(payload: RouteRequest, role: str = Depends(get_current_r
                 })
 
                 if status == "critical" or temp_over >= 3 or delay_minutes >= 25:
-                    storage = nearest_cold_storage(local_nodes[stop_local]["lat"], local_nodes[stop_local]["lon"])
+                    storage = nearest_cold_storage(local_nodes[stop_local]["lat"], local_nodes[stop_local]["lon"], cold_storage_locations)
                     action = {
                         "delivery": local_nodes[stop_local]["name"],
                         "trip_index": len(all_trips) + 1,
@@ -1176,7 +1387,7 @@ async def process_route(payload: RouteRequest, role: str = Depends(get_current_r
                         "recommended_action": "Investigate driver telemetry and apply fallback route",
                     })
 
-            failure_recovery = build_failure_recovery_plan(trip_shell, trip_monitor, payload.vehicle_type)
+            failure_recovery = build_failure_recovery_plan(trip_shell, trip_monitor, payload.vehicle_type, cold_storage_locations)
             if failure_recovery:
                 failure_recovery_plans.append({
                     "trip_index": len(all_trips) + 1,
@@ -1204,6 +1415,7 @@ async def process_route(payload: RouteRequest, role: str = Depends(get_current_r
                 "weather": trip_weather,
                 "timeline": timeline_points,
                 "turn_by_turn": road["road_names"] if road["road_names"] else ["Continue on current route"],
+                "leg_spoilage": leg_spoilage,
                 "cost": {
                     "fuel": round(fuel_cost, 2),
                     "tolls": round(toll_cost, 2),
@@ -1342,7 +1554,7 @@ async def process_route(payload: RouteRequest, role: str = Depends(get_current_r
         "vehicle_profile": vehicle_profile,
         "effective_vehicle_capacity": effective_capacity,
         "connectors": connectors,
-        "cold_storages": COLD_STORAGES,
+        "cold_storages": cold_storage_locations,
         "primary_depot": depots[0]["name"],
         "scenario": payload.scenario_name,
         "server_time_epoch": now_epoch,

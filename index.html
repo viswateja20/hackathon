@@ -329,6 +329,28 @@ Milk</textarea>
       });
     }
 
+    function buildMapPinIcon(pinColor, centerColor = '#ffffff') {
+      const safePinColor = pinColor || '#4c6a88';
+      return L.divIcon({
+        className: '',
+        html: `
+          <svg width="28" height="40" viewBox="0 0 28 40" xmlns="http://www.w3.org/2000/svg" aria-label="map pin">
+            <defs>
+              <filter id="pinShadow" x="-50%" y="-50%" width="200%" height="200%">
+                <feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#000" flood-opacity="0.35"/>
+              </filter>
+            </defs>
+            <path d="M14 1.8C7.3 1.8 2 7.2 2 13.8c0 9.6 10.2 22 11 23.1.5.7 1.5.7 2 0 .8-1.1 11-13.5 11-23.1C26 7.2 20.7 1.8 14 1.8z" fill="${safePinColor}" stroke="rgba(0,0,0,.35)" stroke-width="1.2" filter="url(#pinShadow)"/>
+            <circle cx="14" cy="14" r="5.4" fill="${centerColor}" opacity="0.96"/>
+            <circle cx="14" cy="14" r="2.1" fill="rgba(0,0,0,.26)"/>
+          </svg>
+        `,
+        iconSize: [28, 40],
+        iconAnchor: [14, 39],
+        popupAnchor: [0, -34]
+      });
+    }
+
     function toRadians(deg) {
       return (deg * Math.PI) / 180;
     }
@@ -467,6 +489,11 @@ Milk</textarea>
 
       data.trips.forEach((trip, idx) => {
         const roads = (trip.road_names || []).join(', ');
+        const legSpoilage = trip.leg_spoilage || [];
+        const thermalWarnings = legSpoilage.filter(leg => leg.thermal_breach_warning);
+        const legRiskSummary = legSpoilage.length
+          ? legSpoilage.map(leg => `${leg.from}→${leg.to}: ${leg.spoilage_probability}%`).join(' | ')
+          : 'No leg risk data';
         const roadWarnings = (trip.road_names || []).filter(name => {
           const text = (name || '').toLowerCase();
           return text.includes('skipped') || text.includes('unavailable') || text.includes('no drivable');
@@ -484,8 +511,11 @@ Milk</textarea>
             Distance: ${trip.distance_km} km | Load: ${trip.load} | Profit: ${trip.cost?.profit ?? 0}<br>
             CO2: ${trip.carbon_optimizer?.co2_kg ?? 0} kg | Green Score: ${trip.carbon_optimizer?.green_score ?? 0}<br>
             Location ETA: ${stopEta}<br>
+            Spoilage Probability (per leg): ${legRiskSummary}
+            ${thermalWarnings.length ? `<br><span class="status-chip critical">Thermal Breach Warning</span>` : ''}
             Roads: ${roads}
             ${roadWarnings.length ? `<br><span class="status-chip critical">Route warning: ${roadWarnings.join(' | ')}</span>` : ''}
+            ${thermalWarnings.slice(0, 2).map(leg => `<br><span class="status-chip critical">${leg.warning_message}</span>`).join('')}
             ${trip.failure_recovery ? `<br><span class="status-chip critical">Recovery AI Ready</span>` : ''}
           </div>
         `;
@@ -496,6 +526,7 @@ Milk</textarea>
         <b>Live Monitoring</b><br>
         Avg Risk: ${monitoring.avg_risk ?? '--'} | High Risk: ${monitoring.high_risk_count ?? 0} | Watch: ${monitoring.watch_count ?? 0}<br>
         Traffic: ${monitoring.live_triggers?.traffic ?? '--'} | Temp Alerts: ${monitoring.live_triggers?.temperature_alerts ?? 0} | Delay Alerts: ${monitoring.live_triggers?.delay_alerts ?? 0}<br>
+        Thermal Breach Warnings: ${(data.alerts || []).filter(alert => alert.type === 'thermal_breach_warning').length}<br>
         Temp Zones → Safe: ${monitoring.temperature_zone_summary?.safe ?? 0}, Warning: ${monitoring.temperature_zone_summary?.warning ?? 0}, Critical: ${monitoring.temperature_zone_summary?.critical ?? 0}<br>
         <i>${monitoring.system_summary || ''}</i>
       `;
@@ -557,8 +588,9 @@ Milk</textarea>
       (data.emergency_actions || []).forEach(action => {
         const storage = action.cold_storage;
         emergencyHtml += `<div>❄ ${action.delivery} → ${storage.name} (${storage.distance_km} km)</div>`;
-        const marker = L.circleMarker([storage.lat, storage.lon], { radius: 7, color: '#7ad7ff', fillColor: '#7ad7ff', fillOpacity: .75, weight: 1 })
-          .addTo(map)
+        const marker = L.marker([storage.lat, storage.lon], {
+          icon: buildMapPinIcon('#3db6ff', '#eaf8ff')
+        }).addTo(map)
           .bindPopup(`<b>${storage.name}</b><br>Emergency cold storage`);
         coldStorageMarkers.push(marker);
       });
@@ -583,7 +615,16 @@ Milk</textarea>
         const monitor = (data.delivery_monitoring || []).find(x => x.id === node.id);
         const risk = data.risk_scores[node.id];
         if (!monitor) return;
-        const marker = L.marker([node.lat, node.lon]).addTo(map).bindPopup(
+        const statusColor = {
+          safe: '#51cf66',
+          watch: '#ffd43b',
+          critical: '#ff6b6b'
+        };
+        const isDepotNode = node.node_type === 'depot';
+        const pinColor = isDepotNode ? '#b5a18b' : (statusColor[monitor.status] || '#51cf66');
+        const marker = L.marker([node.lat, node.lon], {
+          icon: buildMapPinIcon(pinColor, isDepotNode ? '#fff5e8' : '#ffffff')
+        }).addTo(map).bindPopup(
           `<b>${node.name}</b><br>Product: ${monitor.product}<br>ETA: ${formatEtaClock(monitor.eta_epoch)}<br>Ambient: ${monitor.ambient_temp}°C<br>Temp: ${monitor.current_temp}°C / Safe ${monitor.safe_temp}°C<br>Risk: ${risk}%`
         );
         markers.push(marker);
