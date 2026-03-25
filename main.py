@@ -114,6 +114,16 @@ LAST_ALERTS: list[dict] = []
 LAST_ETA_UPDATES: list[dict] = []
 LAST_ANOMALIES: list[dict] = []
 WEATHER_CACHE: dict[str, dict] = {}
+GEOCODE_CACHE: dict[str, tuple[float, float]] = {}
+
+PRODUCT_KEYWORD_PROFILES = {
+    "dairy": {"keywords": ["milk", "cheese", "yogurt", "butter", "paneer", "cream"], "profile": {"sensitivity": 1.3, "default_safe_temp": 4.0, "base_priority": 88}},
+    "frozen": {"keywords": ["ice cream", "frozen", "meat", "fish", "seafood"], "profile": {"sensitivity": 1.65, "default_safe_temp": -18.0, "base_priority": 96}},
+    "produce": {"keywords": ["vegetable", "fruit", "greens", "leafy", "salad"], "profile": {"sensitivity": 0.95, "default_safe_temp": 7.0, "base_priority": 70}},
+    "pharma": {"keywords": ["vaccine", "medicine", "drug", "insulin", "pharma"], "profile": {"sensitivity": 1.7, "default_safe_temp": 3.0, "base_priority": 99}},
+    "bakery": {"keywords": ["bread", "cake", "pastry", "bakery"], "profile": {"sensitivity": 0.75, "default_safe_temp": 20.0, "base_priority": 60}},
+    "chocolate": {"keywords": ["chocolate", "cocoa"], "profile": {"sensitivity": 1.15, "default_safe_temp": 18.0, "base_priority": 72}},
+}
 
 
 class LoginRequest(BaseModel):
@@ -173,22 +183,62 @@ def normalize_product(product: str) -> str:
     return " ".join(product.strip().lower().split())
 
 
+def geocode_open_meteo(location_query: str):
+    url = (
+        "https://geocoding-api.open-meteo.com/v1/search"
+        f"?name={quote(location_query)}&count=1&language=en"
+    )
+    try:
+        with urlopen(url, timeout=8) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        results = payload.get("results") or []
+        if not results:
+            return None
+        first = results[0]
+        lat = first.get("latitude")
+        lon = first.get("longitude")
+        if lat is None or lon is None:
+            return None
+        return type("GeoPoint", (), {"latitude": float(lat), "longitude": float(lon)})()
+    except Exception:
+        return None
+
+
 def geocode_with_retry(address: str, retries: int = 2):
     normalized = normalize_location(address)
+    cached = GEOCODE_CACHE.get(normalized)
+    if cached:
+        return type("GeoPoint", (), {"latitude": cached[0], "longitude": cached[1]})()
+
     candidates = [normalized]
     if "," in normalized:
         candidates.append(normalized.replace(",", ", "))
-    if "india" not in normalized and "uk" not in normalized:
-        candidates.append(f"{normalized}, india")
+    if "india" not in normalized and "uk" not in normalized and "usa" not in normalized and "united states" not in normalized:
+        candidates.extend([f"{normalized}, india", f"{normalized}, uk", f"{normalized}, usa"])
+
+    deduped_candidates = []
+    seen = set()
+    for candidate in candidates:
+        cleaned = " ".join(candidate.split()).strip()
+        if cleaned and cleaned not in seen:
+            deduped_candidates.append(cleaned)
+            seen.add(cleaned)
 
     for attempt in range(retries + 1):
-        for candidate in candidates:
+        for candidate in deduped_candidates:
             try:
                 location = geolocator.geocode(candidate, timeout=10)
                 if location:
+                    GEOCODE_CACHE[normalized] = (float(location.latitude), float(location.longitude))
                     return location
             except (GeocoderTimedOut, GeocoderServiceError, GeocoderUnavailable):
                 pass
+
+        for candidate in deduped_candidates:
+            location = geocode_open_meteo(candidate)
+            if location:
+                GEOCODE_CACHE[normalized] = (float(location.latitude), float(location.longitude))
+                return location
 
         if attempt == retries:
             return None
@@ -196,8 +246,28 @@ def geocode_with_retry(address: str, retries: int = 2):
     return None
 
 
+def infer_country_hint(location_name: str):
+    raw = (location_name or "").strip()
+    if not raw:
+        return None
+    if "," in raw:
+        parts = [part.strip() for part in raw.split(",") if part.strip()]
+        if parts:
+            return parts[-1].lower()
+    return None
+
+
 def get_product_profile(product: str):
-    return PRODUCT_PROFILES.get(normalize_product(product), {"sensitivity": 1.0, "default_safe_temp": 5.0, "base_priority": 65})
+    normalized = normalize_product(product)
+    if normalized in PRODUCT_PROFILES:
+        return PRODUCT_PROFILES[normalized]
+
+    for group in PRODUCT_KEYWORD_PROFILES.values():
+        for keyword in group["keywords"]:
+            if keyword in normalized:
+                return group["profile"]
+
+    return {"sensitivity": 1.0, "default_safe_temp": 5.0, "base_priority": 65}
 
 
 def classify_temperature_zone(current_temp: float, safe_temp: float):
@@ -270,13 +340,6 @@ def fetch_road_route_for_trip(trip: list[int], nodes: list[dict], disruption_key
             "coordinates": [], "road_names": [], "duration_seconds": 0, "blocked_detected": False,
             "rerouted": False, "avoided_blocked_roads": False, "blocked_route_geometry": [], "blocked_road_names": []
         }
-
-    coords = ";".join(f"{nodes[idx]['lon']},{nodes[idx]['lat']}" for idx in trip)
-    url = (
-        "https://router.project-osrm.org/route/v1/driving/"
-        f"{quote(coords, safe=';,.-')}"
-        "?overview=full&geometries=geojson&steps=true&alternatives=true"
-    )
     normalized_blocks = [keyword.strip().lower() for keyword in disruption_keywords if keyword.strip()]
 
     def route_payload(route_obj: dict):
@@ -296,48 +359,133 @@ def fetch_road_route_for_trip(trip: list[int], nodes: list[dict], disruption_key
             "blocked_detected": blocked,
         }
 
-    try:
-        with urlopen(url, timeout=12) as response:
-            data = json.loads(response.read().decode("utf-8"))
+    def fetch_leg(start_idx: int, end_idx: int):
+        coords = f"{nodes[start_idx]['lon']},{nodes[start_idx]['lat']};{nodes[end_idx]['lon']},{nodes[end_idx]['lat']}"
+        url = (
+            "https://router.project-osrm.org/route/v1/driving/"
+            f"{quote(coords, safe=';,.-')}"
+            "?overview=full&geometries=geojson&steps=true&alternatives=false"
+        )
+        data = None
+        for timeout_value in (8, 12):
+            try:
+                with urlopen(url, timeout=timeout_value) as response:
+                    data = json.loads(response.read().decode("utf-8"))
+                break
+            except Exception:
+                data = None
+        if not data:
+            raise ValueError("No leg route")
         routes = data.get("routes", [])
         if data.get("code") != "Ok" or not routes:
-            raise ValueError("No route")
-
+            raise ValueError("No leg route")
         candidates = [route_payload(route) for route in routes]
         candidates.sort(key=lambda item: item["duration_seconds"])
-        fastest = candidates[0]
-        selected = fastest
-        rerouted = False
-        blocked_detected = fastest["blocked_detected"]
-        blocked_geom = []
-        blocked_names = []
+        return candidates[0]
 
-        if normalized_blocks:
-            safe_candidate = next((candidate for candidate in candidates if not candidate["blocked_detected"]), None)
-            if fastest["blocked_detected"]:
-                blocked_geom = fastest["coordinates"]
-                blocked_names = fastest["road_names"]
-            if safe_candidate:
-                selected = safe_candidate
-                rerouted = safe_candidate is not fastest
+    def fetch_full_trip():
+        coords = ";".join(f"{nodes[idx]['lon']},{nodes[idx]['lat']}" for idx in trip)
+        url = (
+            "https://router.project-osrm.org/route/v1/driving/"
+            f"{quote(coords, safe=';,.-')}"
+            "?overview=full&geometries=geojson&steps=true&alternatives=false"
+        )
+        data = None
+        for timeout_value in (10, 15):
+            try:
+                with urlopen(url, timeout=timeout_value) as response:
+                    data = json.loads(response.read().decode("utf-8"))
+                break
+            except Exception:
+                data = None
+        if not data:
+            raise ValueError("No full route")
+        routes = data.get("routes", [])
+        if data.get("code") != "Ok" or not routes:
+            raise ValueError("No full route")
+        candidates = [route_payload(route) for route in routes]
+        candidates.sort(key=lambda item: item["duration_seconds"])
+        return candidates[0]
 
-        selected["blocked_detected"] = blocked_detected
-        selected["rerouted"] = rerouted
-        selected["avoided_blocked_roads"] = rerouted and bool(blocked_geom)
-        selected["blocked_route_geometry"] = blocked_geom if selected["avoided_blocked_roads"] else []
-        selected["blocked_road_names"] = blocked_names if selected["avoided_blocked_roads"] else []
-        return selected
+    try:
+        full = fetch_full_trip()
+        if full.get("coordinates") and len(full["coordinates"]) > 8:
+            full["rerouted"] = False
+            full["avoided_blocked_roads"] = False
+            full["blocked_route_geometry"] = []
+            full["blocked_road_names"] = []
+            return full
     except Exception:
-        return {
-            "coordinates": [[nodes[idx]["lat"], nodes[idx]["lon"]] for idx in trip],
-            "road_names": ["Road data unavailable (direct path)"],
-            "duration_seconds": None,
-            "blocked_detected": False,
-            "rerouted": False,
-            "avoided_blocked_roads": False,
-            "blocked_route_geometry": [],
-            "blocked_road_names": [],
-        }
+        pass
+
+    stitched_coordinates = []
+    stitched_road_names = []
+    total_duration = 0
+    blocked_detected = False
+    skipped_legs = 0
+
+    for i in range(len(trip) - 1):
+        start_idx = trip[i]
+        end_idx = trip[i + 1]
+        try:
+            leg = fetch_leg(start_idx, end_idx)
+            leg_coords = leg.get("coordinates", [])
+            if leg_coords:
+                if stitched_coordinates and stitched_coordinates[-1] == leg_coords[0]:
+                    stitched_coordinates.extend(leg_coords[1:])
+                else:
+                    stitched_coordinates.extend(leg_coords)
+
+            for road_name in leg.get("road_names", []):
+                if road_name and road_name not in stitched_road_names:
+                    stitched_road_names.append(road_name)
+
+            total_duration += int(leg.get("duration_seconds", 0) or 0)
+            blocked_detected = blocked_detected or bool(leg.get("blocked_detected"))
+        except Exception:
+            leg_distance = geodesic(
+                (nodes[start_idx]["lat"], nodes[start_idx]["lon"]),
+                (nodes[end_idx]["lat"], nodes[end_idx]["lon"]),
+            ).km
+            if leg_distance <= 400:
+                fallback_leg = [
+                    [nodes[start_idx]["lat"], nodes[start_idx]["lon"]],
+                    [nodes[end_idx]["lat"], nodes[end_idx]["lon"]],
+                ]
+                if stitched_coordinates and stitched_coordinates[-1] == fallback_leg[0]:
+                    stitched_coordinates.extend(fallback_leg[1:])
+                else:
+                    stitched_coordinates.extend(fallback_leg)
+                if "Road data unavailable (direct short segment)" not in stitched_road_names:
+                    stitched_road_names.append("Road data unavailable (direct short segment)")
+            else:
+                skipped_legs += 1
+
+    if skipped_legs > 0:
+        stitched_road_names.append(f"{skipped_legs} long leg(s) skipped: no drivable road route")
+
+    if not stitched_coordinates:
+        try:
+            full = fetch_full_trip()
+            stitched_coordinates = full.get("coordinates", [])
+            if full.get("road_names"):
+                stitched_road_names.extend([name for name in full.get("road_names", []) if name not in stitched_road_names])
+            if full.get("duration_seconds"):
+                total_duration = int(full.get("duration_seconds"))
+            blocked_detected = blocked_detected or bool(full.get("blocked_detected"))
+        except Exception:
+            pass
+
+    return {
+        "coordinates": stitched_coordinates,
+        "road_names": stitched_road_names[:16] if stitched_road_names else ["No drivable route geometry available"],
+        "duration_seconds": total_duration if total_duration > 0 else None,
+        "blocked_detected": blocked_detected,
+        "rerouted": False,
+        "avoided_blocked_roads": False,
+        "blocked_route_geometry": [],
+        "blocked_road_names": [],
+    }
 
 
 def quantum_feature_factor(
@@ -681,11 +829,17 @@ async def process_route(payload: RouteRequest, role: str = Depends(get_current_r
     if unresolved_depots:
         raise HTTPException(status_code=400, detail=f"Could not locate depots: {', '.join(unresolved_depots)}")
 
+    depot_country_hint = infer_country_hint(depots[0]["name"]) if depots else None
+
     deliveries = []
     unresolved_deliveries = []
     for idx, name in enumerate(payload.deliveries):
         delivery_name = name.strip()
-        geo = geocode_with_retry(delivery_name)
+        delivery_query = delivery_name
+        if depot_country_hint and "," not in delivery_name:
+            delivery_query = f"{delivery_name}, {depot_country_hint}"
+
+        geo = geocode_with_retry(delivery_query)
         if geo:
             deliveries.append({"id": idx, "name": delivery_name, "lat": geo.latitude, "lon": geo.longitude})
             continue

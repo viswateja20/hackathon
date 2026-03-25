@@ -327,6 +327,10 @@ Milk</textarea>
 
       data.trips.forEach((trip, idx) => {
         const roads = (trip.road_names || []).join(', ');
+        const roadWarnings = (trip.road_names || []).filter(name => {
+          const text = (name || '').toLowerCase();
+          return text.includes('skipped') || text.includes('unavailable') || text.includes('no drivable');
+        });
         const stopEta = (trip.monitor || []).map(m => `${m.name}: ${formatEtaClock(m.eta_epoch)}`).join(' | ');
         tripHtml += `
           <div class="trip-card">
@@ -341,6 +345,7 @@ Milk</textarea>
             CO2: ${trip.carbon_optimizer?.co2_kg ?? 0} kg | Green Score: ${trip.carbon_optimizer?.green_score ?? 0}<br>
             Location ETA: ${stopEta}<br>
             Roads: ${roads}
+            ${roadWarnings.length ? `<br><span class="status-chip critical">Route warning: ${roadWarnings.join(' | ')}</span>` : ''}
             ${trip.failure_recovery ? `<br><span class="status-chip critical">Recovery AI Ready</span>` : ''}
           </div>
         `;
