@@ -1,0 +1,1558 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Global Quantum Logistics</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+    :root {
+      --primary: #b5a18b;
+      --primary-hover: #d2c1aa;
+      --bg-main: #000000;
+      --surface: #131D1C;
+      --border: rgba(255, 255, 255, 0.12);
+      --text: #ffffff;
+      --text-muted: rgba(255, 255, 255, 0.55);
+
+      --safe: #51cf66;
+      --safe-bg: rgba(81, 207, 102, 0.15);
+      --watch: #ffd43b;
+      --watch-bg: rgba(255, 212, 59, 0.15);
+      --critical: #ff6b6b;
+      --critical-bg: rgba(255, 107, 107, 0.15);
+
+      --map-bg: #f9f7f2;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      margin: 0;
+      display: flex;
+      height: 100vh;
+      background: var(--map-bg);
+      color: var(--text);
+    }
+
+    #sidebar {
+      width: 460px;
+      background: var(--bg-main);
+      padding: 0 28px 28px;
+      overflow-y: auto;
+      box-shadow: 12px 0 35px rgba(0, 0, 0, 0.3);
+      border-right: 1px solid var(--border);
+      z-index: 1000;
+      position: relative;
+    }
+
+    #map {
+      flex: 1;
+      z-index: 1;
+    }
+
+    #sidebar::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    #sidebar::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    #sidebar::-webkit-scrollbar-thumb {
+      background: #3b4241;
+      border-radius: 10px;
+    }
+
+    #sidebar::-webkit-scrollbar-thumb:hover {
+      background: var(--primary);
+    }
+
+    .header-sticky {
+      position: sticky;
+      top: 0;
+      background: rgba(0, 0, 0, 0.92);
+      backdrop-filter: blur(12px);
+      padding: 24px 0 16px;
+      z-index: 10;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 20px;
+    }
+
+    .header-title {
+      margin: 0;
+      font-size: 1.5rem;
+      font-weight: 800;
+      color: var(--text);
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .header-title::before {
+      content: '';
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--primary);
+      box-shadow: 0 0 10px var(--primary);
+    }
+
+    .header-subtitle {
+      margin: 4px 0 0;
+      color: var(--primary);
+      font-size: 0.95rem;
+      font-weight: 500;
+    }
+
+    .header-divider {
+      display: none;
+    }
+
+    .input-group {
+      margin-bottom: 16px;
+      position: relative;
+    }
+
+    .input-group label {
+      display: block;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    input,
+    textarea,
+    select {
+      background-color: var(--surface);
+      color: var(--text);
+      width: 100%;
+      box-sizing: border-box;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-family: 'Inter', sans-serif;
+      font-size: 0.9rem;
+      transition: all 0.25s ease;
+      box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.1);
+    }
+
+    input:focus,
+    textarea:focus,
+    select:focus {
+      outline: none;
+      border-color: var(--primary);
+      background-color: #1a2725;
+      box-shadow: 0 0 0 3px rgba(181, 161, 139, 0.15), inset 0 2px 4px rgba(0, 0, 0, 0.2);
+    }
+
+    .inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      color: var(--text);
+      cursor: pointer;
+      margin-right: 12px;
+    }
+
+    .inline input {
+      width: auto;
+      margin: 0;
+      cursor: pointer;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      accent-color: var(--primary);
+    }
+
+    .row {
+      display: flex;
+      gap: 12px;
+    }
+
+    .row>* {
+      flex: 1;
+    }
+
+    .btn {
+      background: var(--primary);
+      color: #000;
+      border: none;
+      border-radius: 8px;
+      padding: 12px;
+      font-weight: 700;
+      font-size: 0.9rem;
+      cursor: pointer;
+      width: 100%;
+      margin-top: 12px;
+      box-shadow: 0 4px 15px rgba(181, 161, 139, 0.2);
+      transition: all 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    .btn:hover {
+      background: var(--primary-hover);
+      transform: translateY(-2px);
+      box-shadow: 0 8px 20px rgba(181, 161, 139, 0.35);
+    }
+
+    .btn:active {
+      transform: translateY(1px);
+    }
+
+    .btn.secondary {
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text);
+      box-shadow: none;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      margin-top: 8px;
+    }
+
+    .btn.secondary:hover {
+      background: rgba(255, 255, 255, 0.15);
+      border-color: rgba(255, 255, 255, 0.2);
+    }
+
+    .loading {
+      color: var(--primary);
+      display: none;
+      margin: 16px 0;
+      font-weight: 600;
+      font-size: 0.9rem;
+      animation: textPulse 1.5s infinite;
+      text-align: center;
+    }
+
+    .loading.visible {
+      display: block;
+    }
+
+    @keyframes textPulse {
+      50% {
+        opacity: 0.5;
+      }
+    }
+
+    #results {
+      display: none;
+      margin-top: 24px;
+      border-top: 1px dashed var(--border);
+      padding-top: 24px;
+      animation: fadeUp 0.6s ease;
+    }
+
+    #results.visible {
+      display: block;
+    }
+
+    @keyframes fadeUp {
+      from {
+        opacity: 0;
+        transform: translateY(15px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .panel {
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      background: rgba(255, 255, 255, 0.02);
+      border-radius: 12px;
+      padding: 18px;
+      margin-top: 16px;
+      font-size: 0.85rem;
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.2);
+      backdrop-filter: blur(5px);
+      transition: transform 0.2s;
+    }
+
+    .panel:hover {
+      transform: translateY(-2px);
+      border-color: rgba(255, 255, 255, 0.1);
+    }
+
+    .panel b,
+    .dashboard-title {
+      color: var(--primary);
+      font-size: 1.1rem;
+      display: block;
+      margin-bottom: 12px;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+    }
+
+    .trip-card {
+      background: rgba(0, 0, 0, 0.3);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      margin-bottom: 12px;
+      font-size: 0.85rem;
+      line-height: 1.6;
+    }
+
+    .trip-card b {
+      font-size: 1rem;
+      margin-bottom: 6px;
+      display: inline-block;
+      color: var(--text);
+    }
+
+    .risk-row {
+      display: flex;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      padding: 12px 0;
+      font-size: 0.85rem;
+    }
+
+    .risk-row:last-child {
+      border-bottom: none;
+    }
+
+    .risk-badge {
+      margin-left: auto;
+      font-weight: 700;
+      background: rgba(0, 0, 0, 0.4);
+      border-radius: 999px;
+      padding: 4px 10px;
+      border: 1px solid var(--border);
+    }
+
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 999px;
+      padding: 4px 10px;
+      margin: 2px 4px 2px 0;
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+    }
+
+    .status-chip.safe {
+      background: var(--safe-bg);
+      color: var(--safe);
+      border: 1px solid rgba(81, 207, 102, 0.2);
+    }
+
+    .status-chip.watch {
+      background: var(--watch-bg);
+      color: var(--watch);
+      border: 1px solid rgba(255, 212, 59, 0.2);
+    }
+
+    .status-chip.critical {
+      background: var(--critical-bg);
+      color: var(--critical);
+      border: 1px solid rgba(255, 107, 107, 0.2);
+    }
+
+    .traffic-light {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      display: inline-block;
+      margin-right: 6px;
+      box-shadow: 0 0 6px rgba(0, 0, 0, 0.5);
+    }
+
+    .traffic-light.green {
+      background: var(--safe);
+      box-shadow: 0 0 8px rgba(81, 207, 102, 0.4);
+    }
+
+    .traffic-light.yellow {
+      background: var(--watch);
+      box-shadow: 0 0 8px rgba(255, 212, 59, 0.4);
+    }
+
+    .traffic-light.red {
+      background: var(--critical);
+      box-shadow: 0 0 8px rgba(255, 107, 107, 0.4);
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+
+    .kpi-card {
+      background: rgba(0, 0, 0, 0.3);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      transition: transform 0.2s;
+    }
+
+    .kpi-card:hover {
+      transform: scale(1.02);
+      border-color: rgba(255, 255, 255, 0.2);
+    }
+
+    .kpi-card b {
+      display: block;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    .kpi-value {
+      font-size: 1.6rem;
+      font-weight: 800;
+      color: var(--text);
+      line-height: 1;
+    }
+
+    .temp-legend {
+      background: rgba(11, 14, 20, 0.9);
+      backdrop-filter: blur(10px);
+      color: var(--text);
+      padding: 12px 16px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      font-size: 0.85rem;
+      font-weight: 600;
+      box-shadow: 0 8px 25px rgba(0, 0, 0, 0.4);
+    }
+
+    .temp-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      display: inline-block;
+      margin-right: 8px;
+      vertical-align: middle;
+    }
+
+    .temp-legend div {
+      margin-top: 6px;
+      display: flex;
+      align-items: center;
+      color: var(--text-muted);
+    }
+
+    .temp-legend b {
+      font-size: 0.95rem;
+      margin-bottom: 8px;
+      display: block;
+      color: var(--text);
+    }
+
+    .alert-item {
+      margin-top: 10px;
+      padding: 12px;
+      border-radius: 8px;
+      background: rgba(0, 0, 0, 0.3);
+      border: 1px solid var(--border);
+      font-size: 0.85rem;
+    }
+
+    .alert-item.sent {
+      border-left: 4px solid var(--safe);
+    }
+
+    .alert-item.failed {
+      border-left: 4px solid var(--critical);
+      background: var(--critical-bg);
+    }
+
+    .leader-item {
+      border-bottom: 1px solid var(--border);
+      padding: 12px 0;
+      font-size: 0.85rem;
+    }
+
+    .leader-item:last-child {
+      border-bottom: none;
+    }
+
+    .truck-timeline-icon {
+      background: transparent;
+      border: none;
+    }
+
+    .truck-timeline-rotate {
+      width: 56px;
+      height: 56px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transform-origin: center;
+      filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.25));
+    }
+
+    .truck-timeline-wrap {
+      width: 52px;
+      height: 52px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      animation: truckPulse 1.3s ease-in-out infinite;
+    }
+
+    @keyframes truckPulse {
+
+      0%,
+      100% {
+        transform: scale(1);
+      }
+
+      50% {
+        transform: scale(1.08);
+      }
+    }
+
+    .click-ripple {
+      position: absolute;
+      border-radius: 50%;
+      border: 2px solid var(--primary);
+      transform: translate(-50%, -50%);
+      animation: rippleAnim 0.6s linear forwards;
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    @keyframes rippleAnim {
+      0% {
+        width: 0;
+        height: 0;
+        opacity: 1;
+      }
+
+      100% {
+        width: 100px;
+        height: 100px;
+        opacity: 0;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div id="sidebar">
+    <div class="header-sticky">
+      <h2 class="header-title">Quantum Logistics</h2>
+      <p class="header-subtitle">Simulator Dashboard</p>
+    </div>
+
+    <div class="input-group">
+      <label for="depot-location">Primary Depot</label>
+      <input id="depot-location" value="London, UK" />
+    </div>
+    <div class="input-group">
+      <label for="node-addresses">Delivery Nodes</label>
+      <textarea id="node-addresses" rows="4">Cambridge, UK
+Oxford, UK
+Brighton, UK
+Reading, UK</textarea>
+    </div>
+    <div class="input-group">
+      <label for="item-units">Items per Node</label>
+      <textarea id="item-units" rows="4">25
+30
+20
+15</textarea>
+    </div>
+    <div class="row">
+      <div class="input-group">
+        <label for="product-types">Product Type per Node</label>
+        <textarea id="product-types" rows="4">Milk
+Vegetables
+Ice cream
+Milk</textarea>
+      </div>
+      <div class="input-group">
+        <label for="current-temps">Current Product Temperature (°C)</label>
+        <textarea id="current-temps" rows="4">6
+8
+-14
+5</textarea>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="input-group">
+        <label for="vehicle-type">Vehicle Type</label>
+        <select id="vehicle-type">
+          <option value="refrigerated_van">Refrigerated Van</option>
+          <option value="truck">Truck</option>
+          <option value="bike">Bike</option>
+        </select>
+      </div>
+      <div class="input-group">
+        <label for="vehicle-capacity">Vehicle Capacity</label>
+        <input id="vehicle-capacity" type="number" min="1" value="120" />
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="input-group">
+        <label for="scenario-name">Scenario</label>
+        <select id="scenario-name">
+          <option value="normal">Normal</option>
+          <option value="heatwave">Heatwave</option>
+          <option value="traffic_spike">Traffic Spike</option>
+          <option value="road_closure">Road Closure</option>
+        </select>
+      </div>
+      <div class="input-group">
+        <label for="selling-price">Sell Price / Unit</label>
+        <input id="selling-price" type="number" min="0" step="0.1" value="8.0" />
+      </div>
+    </div>
+
+    <div class="input-group">
+      <label>Alert Channels</label>
+      <label class="inline"><input type="checkbox" class="channel" value="sms" checked title="SMS channel" />
+        SMS</label>
+      <label class="inline"><input type="checkbox" class="channel" value="email" checked title="Email channel" />
+        Email</label>
+      <label class="inline"><input type="checkbox" class="channel" value="whatsapp" checked title="WhatsApp channel" />
+        WhatsApp</label>
+    </div>
+
+    <label class="inline"><input id="realtime-reroute" type="checkbox" /> Enable Real-Time Re-Routing</label>
+    <label class="inline"><input id="show-live-traffic" type="checkbox" checked onchange="refreshTrafficOverlay()" />
+      Show Live Traffic (Red/Yellow/Green)</label>
+
+    <button class="btn" onclick="runOptimization()">RUN OPTIMIZATION</button>
+    <div class="row">
+      <button class="btn secondary" onclick="playTimeline()">PLAY TIMELINE</button>
+      <button class="btn secondary" onclick="sendAlerts()">SEND ALERTS</button>
+    </div>
+    <div class="row">
+      <button class="btn secondary" onclick="exportCsvReport()">EXPORT CSV</button>
+      <button class="btn secondary" onclick="window.print()">EXPORT PDF</button>
+    </div>
+    <div class="row">
+      <button class="btn secondary" onclick="fetchCustomerEta()">FETCH CUSTOMER ETA</button>
+      <button class="btn secondary" onclick="notifyCustomers()">NOTIFY CUSTOMERS</button>
+    </div>
+
+    <p id="loader" class="loading">Computing routes, weather, risks, and costs...</p>
+
+    <div id="results">
+      <h4 class="dashboard-title">Evidence Dashboard</h4>
+      <div id="kpi-display" class="panel"></div>
+      <div id="connector-display" class="panel"></div>
+      <div id="trip-display" class="panel"></div>
+      <div id="monitoring-display" class="panel"></div>
+      <div id="temperature-analyzer-display" class="panel"></div>
+      <div id="alerts-display" class="panel"></div>
+      <div id="customer-display" class="panel"></div>
+      <div id="anomaly-display" class="panel"></div>
+      <div id="carbon-display" class="panel"></div>
+      <div id="emergency-display"></div>
+      <div id="risk-display" class="panel"></div>
+    </div>
+  </div>
+
+  <div id="map"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const map = L.map('map').setView([51.505, -0.09], 8);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+
+    let authToken = null;
+    let latestResult = null;
+    let markers = [];
+    let polylines = [];
+    let coldStorageMarkers = [];
+    let temperatureZoneCircles = [];
+    let trafficMarkers = [];
+    let incidentMarkers = [];
+    let timelineMarker = null;
+    let timerInterval = null;
+    let autoRerouteInterval = null;
+    let isOptimizationRunning = false;
+    let tempLegendControl = null;
+
+    function buildVehicleTimelineSvg(vehicleType) {
+      if (vehicleType === 'bike') {
+        return `
+          <svg width="56" height="56" viewBox="0 0 72 72" xmlns="http://www.w3.org/2000/svg" aria-label="timeline bike">
+            <ellipse cx="36" cy="63" rx="18" ry="4" fill="#0e1620" opacity="0.24"/>
+            <path d="M35 10 C30 11, 27 16, 27 21 L27 39 C27 43, 30 46, 35 46 C40 46, 43 43, 43 39 L43 21 C43 16, 40 11, 35 10 Z" fill="#111821" stroke="#3b4654" stroke-width="1"/>
+            <ellipse cx="35" cy="22" rx="11" ry="7" fill="#0f1720" stroke="#5d6b7d" stroke-width="1"/>
+            <ellipse cx="35" cy="22" rx="7" ry="4.5" fill="#223244"/>
+            <rect x="30" y="19" width="10" height="5" rx="2.3" fill="#0a0f16"/>
+            <path d="M24 22 L14 20" stroke="#1f2d3d" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M46 22 L56 20" stroke="#1f2d3d" stroke-width="2.2" stroke-linecap="round"/>
+            <ellipse cx="13" cy="20" rx="3.4" ry="1.7" fill="#d9e2ec" stroke="#4b5b6d" stroke-width="0.9"/>
+            <ellipse cx="57" cy="20" rx="3.4" ry="1.7" fill="#d9e2ec" stroke="#4b5b6d" stroke-width="0.9"/>
+            <rect x="27" y="35" width="16" height="20" rx="2.2" fill="#d4d9df" stroke="#7d8793" stroke-width="1"/>
+            <rect x="28.6" y="36.7" width="12.8" height="13.8" rx="1.4" fill="#f2f4f7" stroke="#c0c7d0" stroke-width="0.6"/>
+            <rect x="31.5" y="50.8" width="7" height="1.8" rx="0.7" fill="#5e6875"/>
+            <rect x="26.8" y="56" width="16.4" height="3.2" rx="1" fill="#b6bdc7" stroke="#727f8c" stroke-width="0.8"/>
+            <ellipse cx="35" cy="59.5" rx="4.5" ry="3" fill="#f04438"/>
+            <rect x="29" y="56.5" width="2.8" height="1.3" rx="0.45" fill="#ff4d2d"/>
+            <rect x="38.2" y="56.5" width="2.8" height="1.3" rx="0.45" fill="#ff4d2d"/>
+            <circle cx="28" cy="58.5" r="1.6" fill="#131b24"/>
+            <circle cx="42" cy="58.5" r="1.6" fill="#131b24"/>
+          </svg>
+        `;
+      }
+
+      if (vehicleType === 'refrigerated_van') {
+        return `
+          <svg width="56" height="56" viewBox="0 0 72 72" xmlns="http://www.w3.org/2000/svg" aria-label="timeline refrigerated van">
+            <ellipse cx="36" cy="64" rx="19" ry="4" fill="#0e1620" opacity="0.24"/>
+            <rect x="24" y="5.8" width="24" height="10.6" rx="4.2" fill="#edf2f7" stroke="#8a96a3" stroke-width="0.9"/>
+            <path d="M26 14.6 Q36 10.2 46 14.6 L46 18.1 L26 18.1 Z" fill="#1d3550"/>
+            <rect x="23" y="17.8" width="26" height="2.2" rx="1" fill="#2b3a4a"/>
+            <rect x="20" y="20" width="32" height="42" rx="3.6" fill="#d9dde2" stroke="#5f6975" stroke-width="1"/>
+            <rect x="22" y="22" width="28" height="36" rx="2.4" fill="#f5f7fa" stroke="#b4bcc6" stroke-width="0.7"/>
+            <rect x="27" y="24" width="18" height="7.5" rx="1.4" fill="#cfd7df" stroke="#7f8b99" stroke-width="0.6"/>
+            <circle cx="33" cy="27.7" r="2.25" fill="#17202a"/>
+            <circle cx="39" cy="27.7" r="2.25" fill="#17202a"/>
+            <circle cx="33" cy="27.7" r="0.85" fill="#5f748a"/>
+            <circle cx="39" cy="27.7" r="0.85" fill="#5f748a"/>
+            <line x1="24" y1="34" x2="48" y2="34" stroke="#c8cfd7" stroke-width="0.55"/>
+            <line x1="24" y1="39" x2="48" y2="39" stroke="#c8cfd7" stroke-width="0.55"/>
+            <line x1="24" y1="44" x2="48" y2="44" stroke="#c8cfd7" stroke-width="0.55"/>
+            <line x1="24" y1="49" x2="48" y2="49" stroke="#c8cfd7" stroke-width="0.55"/>
+            <line x1="24" y1="54" x2="48" y2="54" stroke="#c8cfd7" stroke-width="0.55"/>
+            <rect x="21" y="57.5" width="30" height="4.5" rx="1.1" fill="#e3e8ee" stroke="#9aa5b1" stroke-width="0.6"/>
+            <line x1="36" y1="58" x2="36" y2="61.7" stroke="#8b97a4" stroke-width="0.7"/>
+            <rect x="34.7" y="60" width="2.6" height="1.8" rx="0.5" fill="#2f3f52"/>
+            <rect x="19" y="32" width="2" height="8" rx="0.8" fill="#1f2b38"/>
+            <rect x="51" y="32" width="2" height="8" rx="0.8" fill="#1f2b38"/>
+            <rect x="19" y="46" width="2" height="8" rx="0.8" fill="#1f2b38"/>
+            <rect x="51" y="46" width="2" height="8" rx="0.8" fill="#1f2b38"/>
+            <circle cx="20" cy="36" r="2.35" fill="#1b2430"/>
+            <circle cx="52" cy="36" r="2.35" fill="#1b2430"/>
+            <circle cx="20" cy="50" r="2.35" fill="#1b2430"/>
+            <circle cx="52" cy="50" r="2.35" fill="#1b2430"/>
+            <rect x="23" y="61.8" width="2.8" height="1.1" rx="0.45" fill="#ff4d2d"/>
+            <rect x="46.2" y="61.8" width="2.8" height="1.1" rx="0.45" fill="#ff4d2d"/>
+          </svg>
+        `;
+      }
+
+      return `
+        <svg width="56" height="56" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-label="timeline truck">
+          <circle cx="32" cy="32" r="28" fill="#213042" opacity="0.2"/>
+          <rect x="20" y="10" width="24" height="44" rx="7" fill="#2f80ed"/>
+          <rect x="23" y="14" width="18" height="10" rx="2" fill="#d8eeff"/>
+          <rect x="23" y="27" width="18" height="16" rx="3" fill="#4c9aff"/>
+          <rect x="26" y="31" width="12" height="8" rx="1.5" fill="#89b8ff"/>
+          <circle cx="19" cy="19" r="3" fill="#202b38"/>
+          <circle cx="19" cy="45" r="3" fill="#202b38"/>
+          <circle cx="45" cy="19" r="3" fill="#202b38"/>
+          <circle cx="45" cy="45" r="3" fill="#202b38"/>
+          <rect x="28" y="7" width="8" height="3" rx="1" fill="#ffd43b"/>
+        </svg>
+      `;
+    }
+
+    function buildTimelineVehicleIcon(vehicleType, headingDeg = 0) {
+      return L.divIcon({
+        className: 'truck-timeline-icon',
+        html: `
+          <div class="truck-timeline-rotate" style="transform: rotate(${headingDeg}deg)">
+            <div class="truck-timeline-wrap">${buildVehicleTimelineSvg(vehicleType)}</div>
+          </div>
+        `,
+        iconSize: [56, 56],
+        iconAnchor: [28, 28]
+      });
+    }
+
+    function buildMapPinIcon(pinColor, centerColor = '#ffffff') {
+      const safePinColor = pinColor || '#4c6a88';
+      return L.divIcon({
+        className: '',
+        html: `
+          <svg width="28" height="40" viewBox="0 0 28 40" xmlns="http://www.w3.org/2000/svg" aria-label="map pin">
+            <defs>
+              <filter id="pinShadow" x="-50%" y="-50%" width="200%" height="200%">
+                <feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#000" flood-opacity="0.35"/>
+              </filter>
+            </defs>
+            <path d="M14 1.8C7.3 1.8 2 7.2 2 13.8c0 9.6 10.2 22 11 23.1.5.7 1.5.7 2 0 .8-1.1 11-13.5 11-23.1C26 7.2 20.7 1.8 14 1.8z" fill="${safePinColor}" stroke="rgba(0,0,0,.35)" stroke-width="1.2" filter="url(#pinShadow)"/>
+            <circle cx="14" cy="14" r="5.4" fill="${centerColor}" opacity="0.96"/>
+            <circle cx="14" cy="14" r="2.1" fill="rgba(0,0,0,.26)"/>
+          </svg>
+        `,
+        iconSize: [28, 40],
+        iconAnchor: [14, 39],
+        popupAnchor: [0, -34]
+      });
+    }
+
+    function buildTrafficIncidentIcon(symbol = '🚧') {
+      return L.divIcon({
+        className: '',
+        html: `<div style="font-size:20px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45));">${symbol}</div>`,
+        iconSize: [24, 24],
+        iconAnchor: [12, 22],
+        popupAnchor: [0, -20]
+      });
+    }
+
+    function toRadians(deg) {
+      return (deg * Math.PI) / 180;
+    }
+
+    function toDegrees(rad) {
+      return (rad * 180) / Math.PI;
+    }
+
+    function normalizeHeading(deg) {
+      let angle = deg % 360;
+      if (angle < 0) angle += 360;
+      return angle;
+    }
+
+    function bearingBetweenPoints(fromPoint, toPoint) {
+      if (!fromPoint || !toPoint) return 0;
+      const lat1 = toRadians(fromPoint.lat);
+      const lat2 = toRadians(toPoint.lat);
+      const dLon = toRadians(toPoint.lon - fromPoint.lon);
+
+      const y = Math.sin(dLon) * Math.cos(lat2);
+      const x = Math.cos(lat1) * Math.sin(lat2) -
+        Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+
+      return normalizeHeading(toDegrees(Math.atan2(y, x)));
+    }
+
+    async function ensureAuth() {
+      if (authToken) return authToken;
+      const response = await fetch('/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'dispatcher', password: 'demo123' })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'Login failed');
+      authToken = data.token;
+      return authToken;
+    }
+
+    function selectedChannels() {
+      return Array.from(document.querySelectorAll('.channel:checked')).map(el => el.value);
+    }
+
+    function clearMapLayers() {
+      markers.forEach(m => map.removeLayer(m));
+      polylines.forEach(l => map.removeLayer(l));
+      coldStorageMarkers.forEach(m => map.removeLayer(m));
+      temperatureZoneCircles.forEach(c => map.removeLayer(c));
+      trafficMarkers.forEach(m => map.removeLayer(m));
+      incidentMarkers.forEach(m => map.removeLayer(m));
+      markers = [];
+      polylines = [];
+      coldStorageMarkers = [];
+      temperatureZoneCircles = [];
+      trafficMarkers = [];
+      incidentMarkers = [];
+      if (timelineMarker) {
+        map.removeLayer(timelineMarker);
+        timelineMarker = null;
+      }
+      if (tempLegendControl) {
+        map.removeControl(tempLegendControl);
+        tempLegendControl = null;
+      }
+    }
+
+    function renderTemperatureLegend() {
+      tempLegendControl = L.control({ position: 'bottomright' });
+      tempLegendControl.onAdd = function () {
+        const div = L.DomUtil.create('div', 'temp-legend');
+        div.innerHTML = `
+          <div><b>Temperature Zones</b></div>
+          <div><span class="temp-dot" style="background:#51cf66"></span>Safe</div>
+          <div><span class="temp-dot" style="background:#ffd43b"></span>Warning</div>
+          <div><span class="temp-dot" style="background:#ff6b6b"></span>Critical</div>
+        `;
+        return div;
+      };
+      tempLegendControl.addTo(map);
+    }
+
+    function formatCountdown(seconds) {
+      const safe = Math.max(seconds, 0);
+      const h = String(Math.floor(safe / 3600)).padStart(2, '0');
+      const m = String(Math.floor((safe % 3600) / 60)).padStart(2, '0');
+      const s = String(safe % 60).padStart(2, '0');
+      return `${h}:${m}:${s}`;
+    }
+
+    function formatEtaClock(epochSeconds) {
+      if (!epochSeconds || !Number.isFinite(epochSeconds)) return '--';
+      return new Date(epochSeconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function startTripTimers(trips) {
+      if (timerInterval) clearInterval(timerInterval);
+      const update = () => {
+        const now = Math.floor(Date.now() / 1000);
+        trips.forEach((trip, idx) => {
+          const timerEl = document.getElementById(`timer-${idx}`);
+          if (!timerEl) return;
+          const remaining = Math.max((trip.eta_end_epoch || now) - now, 0);
+          timerEl.textContent = remaining > 0 ? `ETA: ${formatCountdown(remaining)}` : 'ETA: Arrived';
+        });
+      };
+      update();
+      timerInterval = setInterval(update, 1000);
+    }
+
+    function renderResults(data) {
+      const kpis = data.kpis || {};
+      const connectors = data.connectors || {};
+      const monitoring = data.monitoring || {};
+      const alerts = data.alerts || [];
+      const etaUpdates = data.customer_eta_updates || [];
+      const anomalies = data.anomalies || [];
+      const carbon = data.carbon_optimizer || {};
+      const recoveryPlans = data.failure_recovery_plans || [];
+
+      document.getElementById('kpi-display').innerHTML = `
+        <div class="kpi-grid">
+          <div class="kpi-card"><b>On-Time %</b><div class="kpi-value">${kpis.on_time_pct ?? '--'}%</div></div>
+          <div class="kpi-card"><b>Spoilage Prevented</b><div class="kpi-value">${kpis.spoilage_prevented_pct ?? 0}%</div></div>
+          <div class="kpi-card"><b>Net Profit Uplift</b><div class="kpi-value">${kpis.net_profit_uplift_pct ?? 0}%</div></div>
+          <div class="kpi-card"><b>Green Savings</b><div class="kpi-value">${kpis.green_savings_kg ?? 0} kg CO2</div></div>
+        </div>
+      `;
+
+      document.getElementById('connector-display').innerHTML = `
+        <b>Connectors</b><br>
+        OSRM: ${connectors.osrm_routing ? 'connected' : 'offline'} | Weather: ${connectors.open_meteo_weather ? 'connected' : 'fallback'}<br>
+        Google/Here: ${connectors.google_here_traffic ? 'connected' : 'not configured'} | IoT: ${connectors.iot_temperature_feed ? 'connected' : 'mock'}
+      `;
+
+      let tripHtml = `
+        <b>Trips</b><br>
+        Vehicle: ${data.vehicle_profile ? data.vehicle_profile.label : '--'} | Effective Capacity: ${data.effective_vehicle_capacity ?? '--'}
+      `;
+
+      data.trips.forEach((trip, idx) => {
+        const roads = (trip.road_names || []).join(', ');
+        const legSpoilage = trip.leg_spoilage || [];
+        const thermalWarnings = legSpoilage.filter(leg => leg.thermal_breach_warning);
+        const legRiskSummary = legSpoilage.length
+          ? legSpoilage.map(leg => `${leg.from}→${leg.to}: ${leg.spoilage_probability}%`).join(' | ')
+          : 'No leg risk data';
+        const roadWarnings = (trip.road_names || []).filter(name => {
+          const text = (name || '').toLowerCase();
+          return text.includes('skipped') || text.includes('unavailable') || text.includes('no drivable');
+        });
+        const stopEta = (trip.monitor || []).map(m => `${m.name}: ${formatEtaClock(m.eta_epoch)}`).join(' | ');
+        tripHtml += `
+          <div class="trip-card">
+            <b>Trip ${idx + 1}</b> (${trip.depot}) - ${trip.driver}<br>
+            ${trip.stops.join(' → ')}<br>
+            <span class="traffic-light ${trip.traffic_light}"></span>${trip.traffic_level}
+            <span class="status-chip ${trip.temperature_suitability?.is_temperature_safe ? 'safe' : 'critical'}">Temp ${trip.temperature_suitability?.is_temperature_safe ? 'Safe' : 'Risk'}</span>
+            ${trip.rerouted ? '<span class="status-chip watch">Re-routed</span>' : ''}
+            ${trip.disruption_detected ? '<span class="status-chip critical">Disruption</span>' : ''}
+            <span id="timer-${idx}" class="status-chip watch">ETA: --:--:--</span><br>
+            Distance: ${trip.distance_km} km | Load: ${trip.load} | Profit: ${trip.cost?.profit ?? 0}<br>
+            CO2: ${trip.carbon_optimizer?.co2_kg ?? 0} kg | Green Score: ${trip.carbon_optimizer?.green_score ?? 0}<br>
+            Location ETA: ${stopEta}<br>
+            Spoilage Probability (per leg): ${legRiskSummary}
+            ${thermalWarnings.length ? `<br><span class="status-chip critical">Thermal Breach Warning</span>` : ''}
+            Roads: ${roads}
+            ${roadWarnings.length ? `<br><span class="status-chip critical">Route warning: ${roadWarnings.join(' | ')}</span>` : ''}
+            ${thermalWarnings.slice(0, 2).map(leg => `<br><span class="status-chip critical">${leg.warning_message}</span>`).join('')}
+            ${trip.failure_recovery ? `<br><span class="status-chip critical">Recovery AI Ready</span>` : ''}
+          </div>
+        `;
+      });
+      document.getElementById('trip-display').innerHTML = tripHtml;
+
+      document.getElementById('monitoring-display').innerHTML = `
+        <b>Live Monitoring</b><br>
+        Avg Risk: ${monitoring.avg_risk ?? '--'} | High Risk: ${monitoring.high_risk_count ?? 0} | Watch: ${monitoring.watch_count ?? 0}<br>
+        Traffic: ${monitoring.live_triggers?.traffic ?? '--'} | Temp Alerts: ${monitoring.live_triggers?.temperature_alerts ?? 0} | Delay Alerts: ${monitoring.live_triggers?.delay_alerts ?? 0}<br>
+        Thermal Breach Warnings: ${(data.alerts || []).filter(alert => alert.type === 'thermal_breach_warning').length}<br>
+        Temp Zones → Safe: ${monitoring.temperature_zone_summary?.safe ?? 0}, Warning: ${monitoring.temperature_zone_summary?.warning ?? 0}, Critical: ${monitoring.temperature_zone_summary?.critical ?? 0}<br>
+        <i>${monitoring.system_summary || ''}</i>
+      `;
+
+      const temperatureZones = data.temperature_zones || [];
+      const topTemperatureHotspots = [...temperatureZones]
+        .sort((a, b) => (b.temp_delta || 0) - (a.temp_delta || 0))
+        .slice(0, 5);
+
+      document.getElementById('temperature-analyzer-display').innerHTML = `
+        <b>Temperature Analyzer</b><br>
+        Safe: ${monitoring.temperature_zone_summary?.safe ?? 0} | Warning: ${monitoring.temperature_zone_summary?.warning ?? 0} | Critical: ${monitoring.temperature_zone_summary?.critical ?? 0}<br>
+        ${topTemperatureHotspots.length ? topTemperatureHotspots.map(zone => `
+          <div class="alert-item ${zone.status === 'critical' ? 'failed' : ''}">
+            <b>${zone.name}</b> (${zone.product})<br>
+            Current: ${zone.current_temp}°C | Safe: ${zone.safe_temp}°C | Delta: ${zone.temp_delta}°C
+          </div>
+        `).join('') : '<div class="alert-item">No temperature zone data available</div>'}
+      `;
+
+      if (alerts.length === 0) {
+        document.getElementById('alerts-display').innerHTML = '<b>Alerts</b><br>No active alerts';
+      } else {
+        document.getElementById('alerts-display').innerHTML = `
+          <b>Alerts</b>
+          ${alerts.map(alert => `<div class="alert-item"><b>${alert.type || 'alert'}</b><br>${alert.message || ''}</div>`).join('')}
+        `;
+      }
+
+      if (etaUpdates.length === 0) {
+        document.getElementById('customer-display').innerHTML = '<b>Customer ETA API</b><br>No ETA updates yet';
+      } else {
+        document.getElementById('customer-display').innerHTML = `
+          <b>Customer ETA API + Delay Updates</b>
+          ${etaUpdates.slice(0, 8).map(update => `
+            <div class="alert-item ${update.status === 'delayed' ? 'failed' : 'sent'}">
+              <b>${update.delivery}</b> - ${update.status}<br>
+              ETA: ${formatEtaClock(update.eta_epoch)} | Delay: ${update.delay_minutes} min<br>
+              ${update.message}
+            </div>
+          `).join('')}
+        `;
+      }
+
+      if (anomalies.length === 0) {
+        document.getElementById('anomaly-display').innerHTML = '<b>Fraud / Anomaly Alerts</b><br>No anomalies detected';
+      } else {
+        document.getElementById('anomaly-display').innerHTML = `
+          <b>Fraud / Anomaly Alerts</b>
+          ${anomalies.map(item => `
+            <div class="alert-item failed">
+              <b>${item.type}</b> (${item.severity})<br>
+              ${item.message}
+            </div>
+          `).join('')}
+        `;
+      }
+
+      const leaderboard = carbon.leaderboard || [];
+      if (leaderboard.length === 0) {
+        document.getElementById('carbon-display').innerHTML = '<b>Carbon Optimizer</b><br>No carbon leaderboard data';
+      } else {
+        document.getElementById('carbon-display').innerHTML = `
+          <b>Carbon Optimizer Leaderboard</b><br>
+          ${leaderboard.map(row => `
+            <div class="leader-item">
+              #${row.rank} Trip ${row.trip_index} - ${row.driver}<br>
+              Green: ${row.green_score} | CO2: ${row.co2_kg} kg | Profit: ${row.profit}
+            </div>
+          `).join('')}
+        `;
+      }
+
+      let emergencyHtml = '';
+      (data.emergency_actions || []).forEach(action => {
+        const storage = action.cold_storage;
+        emergencyHtml += `<div>❄ ${action.delivery} → ${storage.name} (${storage.distance_km} km)</div>`;
+        const marker = L.marker([storage.lat, storage.lon], {
+          icon: buildMapPinIcon('#3db6ff', '#eaf8ff')
+        }).addTo(map)
+          .bindPopup(`<b>${storage.name}</b><br>Emergency cold storage`);
+        coldStorageMarkers.push(marker);
+      });
+      document.getElementById('emergency-display').innerHTML = emergencyHtml ? `<div class="emergency-box"><b>Emergency Actions</b>${emergencyHtml}</div>` : '';
+
+      if (recoveryPlans.length) {
+        document.getElementById('emergency-display').innerHTML += `
+          <div class="panel"><b>Failure Recovery AI</b>
+            ${recoveryPlans.map(plan => `
+              <div class="alert-item failed">
+                Trip ${plan.trip_index}: ${plan.trigger}<br>
+                Cold Hub: ${plan.nearest_cold_hub?.name} | Backup: ${plan.backup_vehicle_dispatch?.vehicle}<br>
+                Split: ${(plan.inventory_split || []).map(x => `${x.delivery}(${x.primary_units}/${x.secondary_units})`).join(', ')}
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+
+      let riskHtml = '<b>Location Risk</b>';
+      data.nodes.forEach(node => {
+        const monitor = (data.delivery_monitoring || []).find(x => x.id === node.id);
+        const risk = data.risk_scores[node.id];
+        if (!monitor) return;
+        const statusColor = {
+          safe: '#51cf66',
+          watch: '#ffd43b',
+          critical: '#ff6b6b'
+        };
+        const isDepotNode = node.node_type === 'depot';
+        const pinColor = isDepotNode ? '#b5a18b' : (statusColor[monitor.status] || '#51cf66');
+        const marker = L.marker([node.lat, node.lon], {
+          icon: buildMapPinIcon(pinColor, isDepotNode ? '#fff5e8' : '#ffffff')
+        }).addTo(map).bindPopup(
+          `<b>${node.name}</b><br>Product: ${monitor.product}<br>ETA: ${formatEtaClock(monitor.eta_epoch)}<br>Ambient: ${monitor.ambient_temp}°C<br>Temp: ${monitor.current_temp}°C / Safe ${monitor.safe_temp}°C<br>Risk: ${risk}%`
+        );
+        markers.push(marker);
+
+        riskHtml += `
+          <div class="risk-row">
+            ${node.name} (${data.item_units[node.id] || 0} units)
+            <span class="status-chip ${monitor.status}">${monitor.status}</span>
+            <span class="status-chip watch">ETA ${formatEtaClock(monitor.eta_epoch)}</span>
+            <span class="risk-badge" style="color:${risk > 40 ? '#ff6b6b' : '#51cf66'}">${risk}%</span>
+          </div>
+        `;
+      });
+      document.getElementById('risk-display').innerHTML = riskHtml;
+    }
+
+    function liveTrafficEnabled() {
+      return !!document.getElementById('show-live-traffic')?.checked;
+    }
+
+    function renderLiveTrafficOverlay(data) {
+      trafficMarkers.forEach(marker => map.removeLayer(marker));
+      incidentMarkers.forEach(marker => map.removeLayer(marker));
+      trafficMarkers = [];
+      incidentMarkers = [];
+
+      if (!liveTrafficEnabled()) return;
+
+      const levelToColor = {
+        Heavy: '#ff6b6b',
+        Moderate: '#ffd43b',
+        Light: '#51cf66'
+      };
+
+      (data.trips || []).forEach((trip, idx) => {
+        const geometry = trip.route_geometry || [];
+        if (!geometry.length) return;
+        const midpoint = geometry[Math.floor(geometry.length / 2)] || geometry[0];
+        const color = levelToColor[trip.traffic_level] || '#51cf66';
+
+        const trafficMarker = L.circleMarker([midpoint[0], midpoint[1]], {
+          radius: 6,
+          color,
+          fillColor: color,
+          fillOpacity: 0.9,
+          weight: 2
+        }).addTo(map).bindPopup(
+          `<b>Live Traffic</b><br>Trip ${idx + 1}: ${trip.traffic_level}<br><span style="color:${color}">●</span> ${trip.traffic_light || 'green'}`
+        );
+        trafficMarkers.push(trafficMarker);
+      });
+
+      (data.anomalies || [])
+        .filter(anomaly => anomaly.type === 'unexpected_stop' && Number.isFinite(anomaly.lat) && Number.isFinite(anomaly.lon))
+        .forEach(anomaly => {
+          const incidentMarker = L.marker([anomaly.lat, anomaly.lon], {
+            icon: buildTrafficIncidentIcon('🚧')
+          }).addTo(map).bindPopup(
+            `<b>Traffic Incident (Simulated)</b><br>${anomaly.message || 'Unexpected stop detected'}<br>Location: ${anomaly.location || 'Unknown'}`
+          );
+          incidentMarkers.push(incidentMarker);
+        });
+    }
+
+    function refreshTrafficOverlay() {
+      if (!latestResult) return;
+      renderLiveTrafficOverlay(latestResult);
+    }
+
+    function geoDistanceKm(a, b) {
+      const toRad = (value) => (value * Math.PI) / 180;
+      const lat1 = a[0], lon1 = a[1], lat2 = b[0], lon2 = b[1];
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const sinLat = Math.sin(dLat / 2);
+      const sinLon = Math.sin(dLon / 2);
+      const h = sinLat * sinLat + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * sinLon * sinLon;
+      return 6371 * (2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h)));
+    }
+
+    async function fetchRoadBetweenPoints(start, end) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 7000);
+      try {
+        const url = `https://router.project-osrm.org/route/v1/driving/${start[1]},${start[0]};${end[1]},${end[0]}?overview=full&geometries=geojson&steps=false&alternatives=false`;
+        const response = await fetch(url, { signal: controller.signal });
+        if (!response.ok) return [];
+        const payload = await response.json();
+        const coordinates = payload?.routes?.[0]?.geometry?.coordinates || [];
+        return coordinates.map(point => [point[1], point[0]]);
+      } catch {
+        return [];
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    }
+
+    async function enrichRouteGeometry(routeGeometry) {
+      if (!Array.isArray(routeGeometry) || routeGeometry.length < 2) return routeGeometry || [];
+
+      const enriched = [routeGeometry[0]];
+      let repairedSegments = 0;
+
+      for (let i = 1; i < routeGeometry.length; i += 1) {
+        const prev = enriched[enriched.length - 1];
+        const current = routeGeometry[i];
+        const gapKm = geoDistanceKm(prev, current);
+
+        if (gapKm > 8 && repairedSegments < 20) {
+          const repairedLeg = await fetchRoadBetweenPoints(prev, current);
+          if (repairedLeg.length > 2) {
+            enriched.push(...repairedLeg.slice(1));
+            repairedSegments += 1;
+            continue;
+          }
+        }
+
+        enriched.push(current);
+      }
+
+      return enriched;
+    }
+
+    function isPointInsideCriticalZone(point, criticalZones) {
+      if (!point || !criticalZones.length) return false;
+      const pointLatLon = [point[0], point[1]];
+      return criticalZones.some(zone => {
+        const zoneCenter = [zone.lat, zone.lon];
+        const radiusKm = (zone.radius_m || 0) / 1000;
+        return geoDistanceKm(pointLatLon, zoneCenter) <= radiusKm;
+      });
+    }
+
+    function drawTemperatureAwareRoute(routeGeometry, baseColor, criticalZones) {
+      if (!routeGeometry || routeGeometry.length < 2) return;
+
+      let segmentPoints = [routeGeometry[0]];
+      let currentIsCritical = isPointInsideCriticalZone(routeGeometry[0], criticalZones);
+
+      for (let i = 1; i < routeGeometry.length; i += 1) {
+        const point = routeGeometry[i];
+        const pointIsCritical = isPointInsideCriticalZone(point, criticalZones);
+
+        if (pointIsCritical === currentIsCritical) {
+          segmentPoints.push(point);
+          continue;
+        }
+
+        segmentPoints.push(point);
+        const line = L.polyline(segmentPoints, {
+          color: currentIsCritical ? '#ff6b6b' : baseColor,
+          weight: currentIsCritical ? 5 : 4,
+          opacity: .92
+        }).addTo(map);
+        polylines.push(line);
+
+        segmentPoints = [point];
+        currentIsCritical = pointIsCritical;
+      }
+
+      if (segmentPoints.length > 1) {
+        const line = L.polyline(segmentPoints, {
+          color: currentIsCritical ? '#ff6b6b' : baseColor,
+          weight: currentIsCritical ? 5 : 4,
+          opacity: .92
+        }).addTo(map);
+        polylines.push(line);
+      }
+    }
+
+    async function drawMapLayers(data) {
+      const colors = ['#2c3e50', '#4c6a88', '#7b8fa6', '#5d5f71'];
+      const criticalZones = (data.temperature_zones || []).filter(zone => zone.status === 'critical');
+
+      for (const [idx, trip] of (data.trips || []).entries()) {
+        if (trip.route_geometry && trip.route_geometry.length > 1) {
+          const repairedGeometry = await enrichRouteGeometry(trip.route_geometry);
+          drawTemperatureAwareRoute(repairedGeometry, colors[idx % colors.length], criticalZones);
+        }
+      }
+
+      (data.temperature_zones || []).forEach(zone => {
+        const circle = L.circle([zone.lat, zone.lon], {
+          radius: zone.radius_m,
+          color: zone.color,
+          weight: 1.3,
+          fillColor: zone.color,
+          fillOpacity: .16
+        }).addTo(map).bindPopup(`<b>${zone.name}</b><br>${zone.product}<br>${zone.label}<br>${zone.current_temp}°C / Safe ${zone.safe_temp}°C`);
+        temperatureZoneCircles.push(circle);
+      });
+
+      renderLiveTrafficOverlay(data);
+
+      renderTemperatureLegend();
+      if (polylines.length > 0) {
+        map.fitBounds(L.featureGroup(polylines).getBounds(), { padding: [20, 20] });
+      }
+    }
+
+    async function runOptimization(isAutoTrigger = false) {
+      if (isOptimizationRunning) return;
+      isOptimizationRunning = true;
+
+      const loader = document.getElementById('loader');
+      const results = document.getElementById('results');
+      if (timerInterval) clearInterval(timerInterval);
+      if (autoRerouteInterval) clearInterval(autoRerouteInterval);
+      if (!isAutoTrigger) {
+        results.classList.remove('visible');
+      }
+      if (!isAutoTrigger) loader.classList.add('visible');
+
+      const depot = document.getElementById('depot-location').value.trim();
+      const deliveries = document.getElementById('node-addresses').value.split('\n').map(x => x.trim()).filter(Boolean);
+      const itemUnits = document.getElementById('item-units').value.split('\n').map(x => Number(x.trim())).filter(x => Number.isFinite(x));
+      const productTypes = document.getElementById('product-types').value.split('\n').map(x => x.trim()).filter(Boolean);
+      const currentTemps = document.getElementById('current-temps').value.split('\n').map(x => Number(x.trim())).filter(x => Number.isFinite(x));
+      const vehicleType = document.getElementById('vehicle-type').value;
+      const vehicleCapacity = Number(document.getElementById('vehicle-capacity').value);
+      const scenarioName = document.getElementById('scenario-name').value;
+      const sellingPrice = Number(document.getElementById('selling-price').value);
+      const realtimeEnabled = document.getElementById('realtime-reroute').checked;
+      const alertChannels = selectedChannels();
+
+      if (!depot || deliveries.length === 0) {
+        alert('Please provide a depot and at least one delivery');
+        if (!isAutoTrigger) loader.classList.remove('visible');
+        isOptimizationRunning = false;
+        return;
+      }
+      if (deliveries.length !== itemUnits.length || deliveries.length !== productTypes.length || deliveries.length !== currentTemps.length) {
+        alert('Deliveries, items, product types and current temperatures must have matching counts');
+        if (!isAutoTrigger) loader.classList.remove('visible');
+        isOptimizationRunning = false;
+        return;
+      }
+
+      try {
+        const token = await ensureAuth();
+        const response = await fetch('/process-route', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            depot,
+            deliveries,
+            item_units: itemUnits,
+            product_types: productTypes,
+            current_temperatures: currentTemps,
+            vehicle_type: vehicleType,
+            vehicle_capacity: vehicleCapacity,
+            selling_price_per_unit: sellingPrice,
+            scenario_name: scenarioName,
+            alert_channels: alertChannels,
+            enable_realtime_reroute: realtimeEnabled
+          })
+        });
+
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || 'Optimization failed');
+
+        latestResult = data;
+        clearMapLayers();
+        await drawMapLayers(data);
+        renderResults(data);
+        document.getElementById('results').classList.add('visible');
+        startTripTimers(data.trips || []);
+
+        if (realtimeEnabled) {
+          autoRerouteInterval = setInterval(() => runOptimization(true), 25000);
+        }
+      } catch (error) {
+        alert('Error: ' + error.message);
+      } finally {
+        if (!isAutoTrigger) loader.classList.remove('visible');
+        isOptimizationRunning = false;
+      }
+    }
+
+    async function sendAlerts() {
+      if (!latestResult) {
+        alert('Run optimization first');
+        return;
+      }
+      try {
+        const token = await ensureAuth();
+        const response = await fetch('/alerts/send', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+          },
+          body: JSON.stringify({ channels: selectedChannels(), alerts: latestResult.alerts || [] })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || 'Alert send failed');
+        const receipts = data.receipts || [];
+        const receiptHtml = receipts.length
+          ? receipts.map(receipt => `
+              <div class="alert-item ${receipt.status === 'sent' ? 'sent' : 'failed'}">
+                <b>${receipt.channel.toUpperCase()}</b> - ${receipt.status.toUpperCase()}<br>
+                ${receipt.message || ''}${receipt.reason ? `<br>${receipt.reason}` : ''}
+              </div>
+            `).join('')
+          : '<div class="alert-item">No alerts to send</div>';
+
+        document.getElementById('alerts-display').innerHTML = `
+          <b>Alert Delivery Status</b><br>
+          Sent: ${data.sent || 0} | Failed: ${data.failed || 0}
+          ${receiptHtml}
+        `;
+      } catch (error) {
+        alert('Alert error: ' + error.message);
+      }
+    }
+
+    async function fetchCustomerEta() {
+      try {
+        const token = await ensureAuth();
+        const response = await fetch('/customer/eta', {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || 'ETA fetch failed');
+
+        const updates = data.updates || [];
+        document.getElementById('customer-display').innerHTML = updates.length
+          ? `
+              <b>Customer ETA API + Delay Updates</b>
+              ${updates.slice(0, 12).map(update => `
+                <div class="alert-item ${update.status === 'delayed' ? 'failed' : 'sent'}">
+                  <b>${update.delivery}</b> - ${update.status}<br>
+                  ETA: ${formatEtaClock(update.eta_epoch)} | Delay: ${update.delay_minutes} min<br>
+                  ${update.message}
+                </div>
+              `).join('')}
+            `
+          : '<b>Customer ETA API</b><br>No ETA updates available';
+      } catch (error) {
+        alert('Customer ETA error: ' + error.message);
+      }
+    }
+
+    async function notifyCustomers() {
+      if (!latestResult) {
+        alert('Run optimization first');
+        return;
+      }
+      try {
+        const token = await ensureAuth();
+        const response = await fetch('/customer/notify', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            channels: selectedChannels(),
+            updates: latestResult.customer_eta_updates || []
+          })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || 'Customer notification failed');
+
+        const receipts = data.receipts || [];
+        document.getElementById('customer-display').innerHTML = `
+          <b>Customer Notifications</b><br>
+          Sent: ${data.sent || 0} | Failed: ${data.failed || 0}
+          ${receipts.slice(0, 20).map(receipt => `
+            <div class="alert-item ${receipt.status === 'sent' ? 'sent' : 'failed'}">
+              <b>${receipt.delivery || 'Delivery'}</b> via ${receipt.channel.toUpperCase()} - ${receipt.status.toUpperCase()}<br>
+              ETA: ${formatEtaClock(receipt.eta_epoch)} | Delay: ${receipt.delay_minutes ?? 0} min
+            </div>
+          `).join('')}
+        `;
+      } catch (error) {
+        alert('Customer notify error: ' + error.message);
+      }
+    }
+
+    async function exportCsvReport() {
+      try {
+        const token = await ensureAuth();
+        const response = await fetch('/report/csv', {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        const csvData = await response.text();
+        const blob = new Blob([csvData], { type: 'text/csv' });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = `logistics-report-${Date.now()}.csv`;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        URL.revokeObjectURL(url);
+      } catch (error) {
+        alert('CSV export error: ' + error.message);
+      }
+    }
+
+    function playTimeline() {
+      if (!latestResult || !latestResult.trips || latestResult.trips.length === 0) {
+        alert('Run optimization first');
+        return;
+      }
+
+      const timeline = latestResult.trips[0].timeline || [];
+      if (!timeline.length) {
+        alert('No timeline data for selected trip');
+        return;
+      }
+
+      if (timelineMarker) map.removeLayer(timelineMarker);
+      const vehicleType = document.getElementById('vehicle-type')?.value || 'refrigerated_van';
+      const initialHeading = timeline.length > 1 ? bearingBetweenPoints(timeline[0], timeline[1]) : 0;
+      timelineMarker = L.marker([timeline[0].lat, timeline[0].lon], {
+        icon: buildTimelineVehicleIcon(vehicleType, initialHeading),
+        title: 'Live timeline truck'
+      }).addTo(map).bindPopup('Live timeline truck');
+
+      let idx = 0;
+      const interval = setInterval(() => {
+        if (idx >= timeline.length) {
+          clearInterval(interval);
+          return;
+        }
+        const currentPoint = timeline[idx];
+        const nextPoint = timeline[Math.min(idx + 1, timeline.length - 1)];
+        const previousPoint = timeline[Math.max(idx - 1, 0)];
+        const heading = idx < timeline.length - 1
+          ? bearingBetweenPoints(currentPoint, nextPoint)
+          : bearingBetweenPoints(previousPoint, currentPoint);
+
+        timelineMarker.setLatLng([currentPoint.lat, currentPoint.lon]);
+        timelineMarker.setIcon(buildTimelineVehicleIcon(vehicleType, heading));
+        timelineMarker.bindPopup(`Timeline<br>Temp trend: ${timeline[idx].temp_trend}°C<br>Risk trend: ${timeline[idx].risk_trend}%`);
+        idx += 1;
+      }, 500);
+    }
+
+    // Global click ripple effect
+    document.addEventListener('click', function (e) {
+      if (e.target.closest('button') || e.target.closest('input') || e.target.closest('.leaflet-interactive')) return;
+      const ripple = document.createElement('div');
+      ripple.className = 'click-ripple';
+      ripple.style.left = e.pageX + 'px';
+      ripple.style.top = e.pageY + 'px';
+      document.body.appendChild(ripple);
+      setTimeout(() => ripple.remove(), 600);
+    });
+  </script>
+</body>
+
+</html>

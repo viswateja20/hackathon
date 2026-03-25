@@ -15,6 +15,7 @@ import json
 import random
 import time
 import math
+import os
 
 try:
     from qiskit import QuantumCircuit
@@ -137,6 +138,42 @@ INDIA_COLD_STORAGE_FALLBACKS = [
     {"name": "Vijayawada Chill Point", "lat": 16.5062, "lon": 80.6480},
     {"name": "Guntur Agro Cold Hub", "lat": 16.3067, "lon": 80.4365},
     {"name": "Kochi Coastal Cold Hub", "lat": 9.9312, "lon": 76.2673},
+    {"name": "Coimbatore Cold Supply Hub", "lat": 11.0168, "lon": 76.9558},
+    {"name": "Madurai Freeze Logistics", "lat": 9.9252, "lon": 78.1198},
+    {"name": "Thiruvananthapuram Reefers", "lat": 8.5241, "lon": 76.9366},
+    {"name": "Mangaluru Coastal Cold Depot", "lat": 12.9141, "lon": 74.8560},
+    {"name": "Mysuru Fresh Chain Station", "lat": 12.2958, "lon": 76.6394},
+    {"name": "Hubballi Cold Node", "lat": 15.3647, "lon": 75.1240},
+    {"name": "Nagpur Central India Cold Hub", "lat": 21.1458, "lon": 79.0882},
+    {"name": "Bhopal Reefer Park", "lat": 23.2599, "lon": 77.4126},
+    {"name": "Indore Agri Cold Chain", "lat": 22.7196, "lon": 75.8577},
+    {"name": "Raipur Cold Freight Center", "lat": 21.2514, "lon": 81.6296},
+    {"name": "Patna North-East Gateway Cold Hub", "lat": 25.5941, "lon": 85.1376},
+    {"name": "Ranchi Chill Logistics", "lat": 23.3441, "lon": 85.3096},
+    {"name": "Bhubaneswar Fresh Cold Park", "lat": 20.2961, "lon": 85.8245},
+    {"name": "Cuttack Reefer Yard", "lat": 20.4625, "lon": 85.8830},
+    {"name": "Siliguri Gateway Cold Storage", "lat": 26.7271, "lon": 88.3953},
+    {"name": "Guwahati Brahmaputra Cold Hub", "lat": 26.1445, "lon": 91.7362},
+    {"name": "Agartala North-East Fresh Depot", "lat": 23.8315, "lon": 91.2868},
+    {"name": "Varanasi Riverine Cold Chain", "lat": 25.3176, "lon": 82.9739},
+    {"name": "Kanpur Industrial Cold Hub", "lat": 26.4499, "lon": 80.3319},
+    {"name": "Prayagraj Chill Distribution", "lat": 25.4358, "lon": 81.8463},
+    {"name": "Chandigarh Tri-City Cold Node", "lat": 30.7333, "lon": 76.7794},
+    {"name": "Ludhiana Punjab Reefer Depot", "lat": 30.9010, "lon": 75.8573},
+    {"name": "Amritsar Border Cold Hub", "lat": 31.6340, "lon": 74.8723},
+    {"name": "Jammu Himalayan Cold Link", "lat": 32.7266, "lon": 74.8570},
+    {"name": "Srinagar Valley Cold Storage", "lat": 34.0837, "lon": 74.7973},
+    {"name": "Udaipur Fresh Transit Hub", "lat": 24.5854, "lon": 73.7125},
+    {"name": "Jodhpur Desert Cold Chain", "lat": 26.2389, "lon": 73.0243},
+    {"name": "Vadodara Industrial Cold Park", "lat": 22.3072, "lon": 73.1812},
+    {"name": "Rajkot West India Freeze Yard", "lat": 22.3039, "lon": 70.8022},
+    {"name": "Nashik Vineyard Cold Hub", "lat": 19.9975, "lon": 73.7898},
+    {"name": "Aurangabad Cold Freight Terminal", "lat": 19.8762, "lon": 75.3433},
+    {"name": "Goa Coastal Reefer Station", "lat": 15.4909, "lon": 73.8278},
+    {"name": "Puducherry South Bay Cold Hub", "lat": 11.9139, "lon": 79.8145},
+    {"name": "Tiruchirappalli Central Tamil Cold Hub", "lat": 10.7905, "lon": 78.7047},
+    {"name": "Warangal Telangana Fresh Chain", "lat": 17.9689, "lon": 79.5941},
+    {"name": "Nellore Coastal Agro Cold Hub", "lat": 14.4426, "lon": 79.9865},
 ]
 
 USERS = {
@@ -214,6 +251,16 @@ app.add_middleware(
 @app.get("/")
 async def serve_frontend():
     return FileResponse(BASE_DIR / "index.html")
+
+
+@app.get("/index.html")
+async def serve_index_page():
+    return FileResponse(BASE_DIR / "index.html")
+
+
+@app.get("/main.html")
+async def serve_main_page():
+    return FileResponse(BASE_DIR / "main.html")
 
 
 def normalize_location(value: str) -> str:
@@ -951,11 +998,20 @@ def detect_trip_anomalies(trip: dict, trip_monitor: list[dict], road: dict):
     anomalies = []
     avg_delay = (sum(item["delay_minutes"] for item in trip_monitor) / max(len(trip_monitor), 1)) if trip_monitor else 0
     if avg_delay >= 18:
+        worst_stop = max(trip_monitor, key=lambda item: item.get("delay_minutes", 0)) if trip_monitor else None
         anomalies.append({
             "type": "unexpected_stop",
             "severity": "high" if avg_delay >= 30 else "medium",
-            "message": f"Unexpected stop pattern detected (avg delay {round(avg_delay, 1)} min)",
+            "message": (
+                f"Unexpected stop pattern detected near {worst_stop['name']} "
+                f"(avg delay {round(avg_delay, 1)} min)"
+                if worst_stop
+                else f"Unexpected stop pattern detected (avg delay {round(avg_delay, 1)} min)"
+            ),
             "trip_driver": trip["driver"],
+            "location": worst_stop["name"] if worst_stop else trip.get("depot"),
+            "lat": worst_stop["lat"] if worst_stop else None,
+            "lon": worst_stop["lon"] if worst_stop else None,
         })
 
     for stop in trip_monitor:
@@ -1765,4 +1821,4 @@ async def export_csv(role: str = Depends(get_current_role)):
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "8000")))
