@@ -49,6 +49,20 @@ PRODUCT_PROFILES = {
     "milk": {"sensitivity": 1.35, "default_safe_temp": 4.0, "base_priority": 92},
     "vegetables": {"sensitivity": 0.95, "default_safe_temp": 7.0, "base_priority": 70},
     "ice cream": {"sensitivity": 1.75, "default_safe_temp": -18.0, "base_priority": 98},
+    "curd": {"sensitivity": 1.35, "default_safe_temp": 4.0, "base_priority": 90},
+    "yogurt": {"sensitivity": 1.3, "default_safe_temp": 4.0, "base_priority": 88},
+    "paneer": {"sensitivity": 1.45, "default_safe_temp": 4.0, "base_priority": 94},
+    "cheese": {"sensitivity": 1.28, "default_safe_temp": 4.0, "base_priority": 86},
+    "butter": {"sensitivity": 1.2, "default_safe_temp": 5.0, "base_priority": 82},
+    "chicken": {"sensitivity": 1.55, "default_safe_temp": -2.0, "base_priority": 95},
+    "mutton": {"sensitivity": 1.6, "default_safe_temp": -2.0, "base_priority": 95},
+    "fish": {"sensitivity": 1.72, "default_safe_temp": -1.0, "base_priority": 97},
+    "prawns": {"sensitivity": 1.78, "default_safe_temp": -1.0, "base_priority": 98},
+    "vaccine": {"sensitivity": 1.85, "default_safe_temp": 3.0, "base_priority": 99},
+    "insulin": {"sensitivity": 1.78, "default_safe_temp": 3.0, "base_priority": 99},
+    "chocolate": {"sensitivity": 1.15, "default_safe_temp": 18.0, "base_priority": 72},
+    "juice": {"sensitivity": 1.05, "default_safe_temp": 5.0, "base_priority": 76},
+    "flowers": {"sensitivity": 1.35, "default_safe_temp": 4.0, "base_priority": 90},
 }
 
 VEHICLE_PROFILES = {
@@ -104,6 +118,27 @@ DEFAULT_COLD_STORAGES = [
     {"name": "South Freeze Depot", "lat": 50.84, "lon": -0.14},
 ]
 
+INDIA_COLD_STORAGE_FALLBACKS = [
+    {"name": "Delhi NCR Cold Hub", "lat": 28.6139, "lon": 77.2090},
+    {"name": "Gurugram Refrigerated Terminal", "lat": 28.4595, "lon": 77.0266},
+    {"name": "Noida Fresh Chain Station", "lat": 28.5355, "lon": 77.3910},
+    {"name": "Mumbai Cold Chain Node", "lat": 19.0760, "lon": 72.8777},
+    {"name": "Navi Mumbai Ice Depot", "lat": 19.0330, "lon": 73.0297},
+    {"name": "Pune Chill Logistics", "lat": 18.5204, "lon": 73.8567},
+    {"name": "Bengaluru South Cold Hub", "lat": 12.9716, "lon": 77.5946},
+    {"name": "Hyderabad Pharma Cold Port", "lat": 17.3850, "lon": 78.4867},
+    {"name": "Chennai Reefer Terminal", "lat": 13.0827, "lon": 80.2707},
+    {"name": "Kolkata East Cold Yard", "lat": 22.5726, "lon": 88.3639},
+    {"name": "Ahmedabad Freeze Center", "lat": 23.0225, "lon": 72.5714},
+    {"name": "Surat Cold Logistics", "lat": 21.1702, "lon": 72.8311},
+    {"name": "Jaipur North India Cold Hub", "lat": 26.9124, "lon": 75.7873},
+    {"name": "Lucknow Fresh Depot", "lat": 26.8467, "lon": 80.9462},
+    {"name": "Visakhapatnam Port Cold Chain", "lat": 17.6868, "lon": 83.2185},
+    {"name": "Vijayawada Chill Point", "lat": 16.5062, "lon": 80.6480},
+    {"name": "Guntur Agro Cold Hub", "lat": 16.3067, "lon": 80.4365},
+    {"name": "Kochi Coastal Cold Hub", "lat": 9.9312, "lon": 76.2673},
+]
+
 USERS = {
     "admin": {"password": "admin123", "role": "admin"},
     "dispatcher": {"password": "demo123", "role": "dispatcher"},
@@ -118,12 +153,21 @@ WEATHER_CACHE: dict[str, dict] = {}
 GEOCODE_CACHE: dict[str, tuple[float, float]] = {}
 
 PRODUCT_KEYWORD_PROFILES = {
-    "dairy": {"keywords": ["milk", "cheese", "yogurt", "butter", "paneer", "cream"], "profile": {"sensitivity": 1.3, "default_safe_temp": 4.0, "base_priority": 88}},
-    "frozen": {"keywords": ["ice cream", "frozen", "meat", "fish", "seafood"], "profile": {"sensitivity": 1.65, "default_safe_temp": -18.0, "base_priority": 96}},
-    "produce": {"keywords": ["vegetable", "fruit", "greens", "leafy", "salad"], "profile": {"sensitivity": 0.95, "default_safe_temp": 7.0, "base_priority": 70}},
-    "pharma": {"keywords": ["vaccine", "medicine", "drug", "insulin", "pharma"], "profile": {"sensitivity": 1.7, "default_safe_temp": 3.0, "base_priority": 99}},
-    "bakery": {"keywords": ["bread", "cake", "pastry", "bakery"], "profile": {"sensitivity": 0.75, "default_safe_temp": 20.0, "base_priority": 60}},
-    "chocolate": {"keywords": ["chocolate", "cocoa"], "profile": {"sensitivity": 1.15, "default_safe_temp": 18.0, "base_priority": 72}},
+    "dairy": {"keywords": ["milk", "curd", "yogurt", "yoghurt", "butter", "paneer", "cheese", "cream", "lassi", "buttermilk"], "profile": {"sensitivity": 1.32, "default_safe_temp": 4.0, "base_priority": 90}},
+    "frozen_dessert": {"keywords": ["ice cream", "gelato", "kulfi", "sorbet", "frozen dessert"], "profile": {"sensitivity": 1.75, "default_safe_temp": -18.0, "base_priority": 98}},
+    "frozen_food": {"keywords": ["frozen", "frozen veg", "frozen vegetables", "frozen peas", "frozen snacks", "frozen fries", "frozen meal"], "profile": {"sensitivity": 1.45, "default_safe_temp": -18.0, "base_priority": 92}},
+    "poultry_meat": {"keywords": ["chicken", "poultry", "mutton", "lamb", "beef", "pork", "meat"], "profile": {"sensitivity": 1.62, "default_safe_temp": -2.0, "base_priority": 96}},
+    "seafood": {"keywords": ["fish", "seafood", "prawn", "shrimp", "crab", "lobster", "salmon", "tuna", "hilsa"], "profile": {"sensitivity": 1.78, "default_safe_temp": -1.0, "base_priority": 98}},
+    "produce": {"keywords": ["vegetable", "vegetables", "fruit", "fruits", "greens", "leafy", "salad", "spinach", "tomato", "onion", "potato", "apple", "banana", "grape", "mango"], "profile": {"sensitivity": 0.96, "default_safe_temp": 7.0, "base_priority": 72}},
+    "berries_herbs": {"keywords": ["strawberry", "blueberry", "raspberry", "blackberry", "mint", "coriander", "herbs", "microgreens"], "profile": {"sensitivity": 1.2, "default_safe_temp": 3.0, "base_priority": 84}},
+    "flowers": {"keywords": ["flower", "flowers", "rose", "jasmine", "lily", "marigold", "orchid", "bouquet"], "profile": {"sensitivity": 1.35, "default_safe_temp": 4.0, "base_priority": 90}},
+    "pharma": {"keywords": ["vaccine", "medicine", "drug", "insulin", "pharma", "biologic", "biologics", "injection", "sample", "blood", "plasma"], "profile": {"sensitivity": 1.82, "default_safe_temp": 3.0, "base_priority": 99}},
+    "chilled_beverages": {"keywords": ["juice", "smoothie", "cold coffee", "dairy drink", "kombucha", "probiotic drink"], "profile": {"sensitivity": 1.06, "default_safe_temp": 5.0, "base_priority": 78}},
+    "beverages_ambient": {"keywords": ["soft drink", "soda", "water", "beverage", "energy drink"], "profile": {"sensitivity": 0.72, "default_safe_temp": 20.0, "base_priority": 55}},
+    "bakery": {"keywords": ["bread", "cake", "pastry", "bakery", "bun", "croissant", "muffin", "cookie"], "profile": {"sensitivity": 0.76, "default_safe_temp": 20.0, "base_priority": 60}},
+    "chocolate": {"keywords": ["chocolate", "cocoa", "truffle", "praline", "ganache"], "profile": {"sensitivity": 1.16, "default_safe_temp": 18.0, "base_priority": 74}},
+    "confectionery": {"keywords": ["sweet", "mithai", "laddu", "barfi", "rasgulla", "kheer"], "profile": {"sensitivity": 1.08, "default_safe_temp": 15.0, "base_priority": 73}},
+    "eggs": {"keywords": ["egg", "eggs"], "profile": {"sensitivity": 1.15, "default_safe_temp": 7.0, "base_priority": 80}},
 }
 
 
@@ -280,9 +324,36 @@ def classify_temperature_zone(current_temp: float, safe_temp: float):
     return {"status": "critical", "label": "Critical heat zone", "color": "#ff6b6b", "radius_m": 20000, "delta": round(delta, 2)}
 
 
-def discover_regional_cold_storages(location_names: list[str], depots: list[dict], max_count: int = 6):
+def discover_regional_cold_storages(location_names: list[str], depots: list[dict], max_count: int = 10):
     discovered = []
     seen = set()
+
+    normalized_inputs = [normalize_location(name) for name in location_names if name and name.strip()]
+    depot_hints = [infer_country_hint(depot.get("name", "")) for depot in depots]
+    all_hints = [hint for hint in depot_hints if hint] + [item.split(",")[-1].strip() for item in normalized_inputs if "," in item]
+    is_india_context = any("india" in hint for hint in all_hints)
+
+    def add_storage(storage: dict):
+        lat = float(storage["lat"])
+        lon = float(storage["lon"])
+        key = (round(lat, 4), round(lon, 4))
+        if key in seen:
+            return False
+        seen.add(key)
+        discovered.append({
+            "name": str(storage["name"]),
+            "lat": lat,
+            "lon": lon,
+        })
+        return True
+
+    def distance_to_nearest_depot_km(storage: dict):
+        if not depots:
+            return 0.0
+        return min(
+            geodesic((float(storage["lat"]), float(storage["lon"])), (float(depot["lat"]), float(depot["lon"]))).km
+            for depot in depots
+        )
 
     query_templates = [
         "cold storage near {location}",
@@ -290,7 +361,7 @@ def discover_regional_cold_storages(location_names: list[str], depots: list[dict
         "temperature-controlled warehouse near {location}",
     ]
 
-    for location_name in location_names[:4]:
+    for location_name in location_names[:8]:
         normalized_location = " ".join((location_name or "").split()).strip()
         if not normalized_location:
             continue
@@ -298,7 +369,7 @@ def discover_regional_cold_storages(location_names: list[str], depots: list[dict
         for template in query_templates:
             query = template.format(location=normalized_location)
             try:
-                matches = geolocator.geocode(query, exactly_one=False, limit=2, timeout=10)
+                matches = geolocator.geocode(query, exactly_one=False, limit=3, timeout=10)
             except (GeocoderTimedOut, GeocoderServiceError, GeocoderUnavailable):
                 matches = None
 
@@ -306,22 +377,25 @@ def discover_regional_cold_storages(location_names: list[str], depots: list[dict
                 continue
 
             for match in matches:
-                lat = float(match.latitude)
-                lon = float(match.longitude)
-                key = (round(lat, 4), round(lon, 4))
-                if key in seen:
-                    continue
-                seen.add(key)
-                discovered.append({
+                add_storage({
                     "name": (match.address or "Regional Cold Station").split(",")[0][:64],
-                    "lat": lat,
-                    "lon": lon,
+                    "lat": float(match.latitude),
+                    "lon": float(match.longitude),
                 })
                 if len(discovered) >= max_count:
-                    return discovered
+                    discovered.sort(key=distance_to_nearest_depot_km)
+                    return discovered[:max_count]
+
+    if is_india_context:
+        for storage in sorted(INDIA_COLD_STORAGE_FALLBACKS, key=distance_to_nearest_depot_km):
+            add_storage(storage)
+            if len(discovered) >= max_count:
+                discovered.sort(key=distance_to_nearest_depot_km)
+                return discovered[:max_count]
 
     if discovered:
-        return discovered
+        discovered.sort(key=distance_to_nearest_depot_km)
+        return discovered[:max_count]
 
     generated = []
     for depot in depots:
@@ -346,7 +420,13 @@ def discover_regional_cold_storages(location_names: list[str], depots: list[dict
             if len(generated) >= max_count:
                 return generated
 
-    return generated or DEFAULT_COLD_STORAGES
+    if generated:
+        generated.sort(key=distance_to_nearest_depot_km)
+        return generated[:max_count]
+
+    fallback = INDIA_COLD_STORAGE_FALLBACKS if is_india_context else DEFAULT_COLD_STORAGES
+    ordered_fallback = sorted(fallback, key=distance_to_nearest_depot_km)
+    return ordered_fallback[:max_count]
 
 
 def nearest_cold_storage(lat: float, lon: float, cold_storages: list[dict] | None = None):
